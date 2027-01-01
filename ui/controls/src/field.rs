@@ -104,6 +104,11 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
         words_of(self.words, self.length)
     }
 
+    /// How many bytes the words have.
+    pub(crate) const fn bytes(&self) -> usize {
+        self.length
+    }
+
     /// The end of the text. After a line feed it belongs to the empty line that follows.
     pub(crate) fn cursor(&self) -> Position {
         let side = if self.words().ends_with('\n') {

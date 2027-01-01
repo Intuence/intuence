@@ -439,8 +439,6 @@ pub struct ExpectedEmpty {
     pub why: Why,
     /// The reason in the words of the alpha's last page and its record, without the brackets.
     pub words: &'static str,
-    /// The TASKS item that takes it off the list, or `None` if it stays.
-    pub until: Option<u16>,
 }
 
 /// The one proof that every build's list has. Its reason is every online processor's own record, and never the proof's
@@ -449,34 +447,17 @@ const IBPB: ExpectedEmpty = ExpectedEmpty {
     proof: Proof::Ibpb,
     why: Why::Missing,
     words: "no such guard here",
-    until: None,
 };
-
-/// What the alpha's page says of a proof that is on its list for a time.
-pub const NOT_YET: &str = "not in this package yet";
 
 /// The proofs that may have nothing to test in every build but the alpha's (ADR-0013 Amendment 6, E2).
 pub const EXPECTED_EMPTY: &[ExpectedEmpty] = &[IBPB];
 
-/// The same for the alpha's kernel, in the order that its page names them. Two more for a time, as long as its package
-/// lacks what they test (Amendment 6, N4's dated note; owner items 440 and 615). The command that builds a package for
-/// testers refuses while there is more than the one. The two of the program's file went with TASKS item 275, which
-/// brought the file: a package without it is no longer what the list expects.
-pub const EXPECTED_EMPTY_IN_THE_ALPHA: &[ExpectedEmpty] = &[
-    IBPB,
-    ExpectedEmpty {
-        proof: Proof::I8042,
-        why: Why::Missing,
-        words: NOT_YET,
-        until: Some(444),
-    },
-    ExpectedEmpty {
-        proof: Proof::Keyboard,
-        why: Why::Missing,
-        words: NOT_YET,
-        until: Some(444),
-    },
-];
+/// The same for the alpha's kernel. Four more were here for a time, as long as its package lacked what they test
+/// (Amendment 6, N4's dated notes; owner items 440 and 615). The two of the program's file went with TASKS item 275,
+/// which brought the file, and "i8042" and "keyboard" with item 444, which left the package's machine its keyboard
+/// controller. A package without one of these is no longer what the list expects. The command that builds a package for
+/// testers refuses while there is more than the one.
+pub const EXPECTED_EMPTY_IN_THE_ALPHA: &[ExpectedEmpty] = &[IBPB];
 
 /// This build's list, which its verdict goes by. The alpha's pages name [`EXPECTED_EMPTY_IN_THE_ALPHA`] themselves,
 /// since `cargo xtask` draws them again in a build that is not the alpha's.
@@ -1443,24 +1424,16 @@ mod tests {
 
     #[test]
     fn each_build_s_list_of_expected_empty_proofs_is_exactly_this() {
-        // Written here again, so that no name, reason or item gets onto a list or off it in one place alone (ADR-0013
+        // Written here again, so that no name or reason gets onto a list or off it in one place alone (ADR-0013
         // Amendment 6, E2; owner items 440 and 615; TASKS item 430).
         let rows = |list: &[ExpectedEmpty]| -> Vec<_> {
             list.iter()
-                .map(|row| (row.proof, row.why, row.words, row.until))
+                .map(|row| (row.proof, row.why, row.words))
                 .collect()
         };
-        let guard = (Proof::Ibpb, Why::Missing, "no such guard here", None);
+        let guard = (Proof::Ibpb, Why::Missing, "no such guard here");
         assert_eq!(rows(EXPECTED_EMPTY), [guard]);
-        let not_yet = "not in this package yet";
-        assert_eq!(
-            rows(EXPECTED_EMPTY_IN_THE_ALPHA),
-            [
-                guard,
-                (Proof::I8042, Why::Missing, not_yet, Some(444)),
-                (Proof::Keyboard, Why::Missing, not_yet, Some(444)),
-            ]
-        );
+        assert_eq!(rows(EXPECTED_EMPTY_IN_THE_ALPHA), [guard]);
         // This host's build isn't the alpha's.
         assert_eq!(EXPECTED_HERE, EXPECTED_EMPTY);
         for row in LISTS.into_iter().flatten() {
@@ -1470,15 +1443,28 @@ mod tests {
 
     #[test]
     fn a_proof_on_a_list_is_expected_for_its_one_reason_alone() {
-        // The keyboard's proof can give both reasons, and only one is on the alpha's list.
+        // The guard's proof can give both reasons, and only one is on the lists. The keyboard's can too, and neither is.
+        for (proof, why) in [
+            (Proof::Ibpb, Why::DidNotWork),
+            (Proof::Keyboard, Why::DidNotWork),
+            (Proof::Keyboard, Why::Missing),
+        ] {
+            assert!(can_say(proof, why));
+            let mut tally = passed_all();
+            tally.record(proof, Answer::NothingToTest(why));
+            for list in LISTS {
+                assert_eq!(tally.expected_empty(proof, list), None);
+                assert_eq!(
+                    tally.unexpected_empty_ones(list).collect::<Vec<_>>(),
+                    [(proof, why)]
+                );
+            }
+        }
         let mut tally = passed_all();
-        tally.record(Proof::Keyboard, Answer::NothingToTest(Why::DidNotWork));
+        tally.record(Proof::Ibpb, Answer::NothingToTest(Why::Missing));
         for list in LISTS {
-            assert_eq!(tally.expected_empty(Proof::Keyboard, list), None);
-            assert_eq!(
-                tally.unexpected_empty_ones(list).collect::<Vec<_>>(),
-                [(Proof::Keyboard, Why::DidNotWork)]
-            );
+            assert!(tally.expected_empty(Proof::Ibpb, list).is_some());
+            assert_eq!(tally.unexpected_empty_ones(list).next(), None);
         }
         // One that passed, or did not run, is on no list's account.
         for list in LISTS {
@@ -1491,17 +1477,23 @@ mod tests {
     fn the_verdict_names_what_had_nothing_to_test_right_before_what_failed() {
         // The start files take all that follows "; failed: " as the names of failed proofs.
         let mut tally = passed_all();
-        for row in EXPECTED_EMPTY_IN_THE_ALPHA {
-            tally.record(row.proof, Answer::NothingToTest(row.why));
+        tally.record(Proof::Ibpb, Answer::NothingToTest(Why::Missing));
+        for list in LISTS {
+            assert_eq!(
+                verdict_by(tally, list),
+                "intuence-kernel: boot verdict: 88 of 89 proofs passed; nothing to test: IBPB at each change of process\n"
+            );
         }
-        assert_eq!(
-            verdict_by(tally, EXPECTED_EMPTY_IN_THE_ALPHA),
-            "intuence-kernel: boot verdict: 86 of 89 proofs passed; nothing to test: IBPB at each change of process, i8042, keyboard\n"
-        );
-        assert_eq!(
-            verdict_by(tally, EXPECTED_EMPTY),
-            "intuence-kernel: boot verdict: degraded: 86 of 89 proofs passed; nothing to test: IBPB at each change of process, i8042, keyboard\n"
-        );
+        // Two more, which no list has: they are named alike, and the boot is degraded.
+        for proof in [Proof::I8042, Proof::Keyboard] {
+            tally.record(proof, Answer::NothingToTest(Why::Missing));
+        }
+        for list in LISTS {
+            assert_eq!(
+                verdict_by(tally, list),
+                "intuence-kernel: boot verdict: degraded: 86 of 89 proofs passed; nothing to test: IBPB at each change of process, i8042, keyboard\n"
+            );
+        }
         tally.record_unmeasured(Proof::WaitTiming);
         tally.record_unchecked(Proof::NetworkCard);
         tally.record(Proof::SpeculationControls, false);

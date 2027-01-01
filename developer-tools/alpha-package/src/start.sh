@@ -16,6 +16,33 @@ not_started() {
     exit 130
 }
 trap not_started HUP INT QUIT TERM
+# What somebody types into this terminal during a start is thrown away, so that the shell doesn't take it for commands
+# once this file has ended (TASKS item 444). A line with Enter would run then, and stand in the shell's history. Words
+# without Enter would wait at its prompt.
+#
+# "$1" is how long no key may have come before this ends, in tenths of a second. The terminal then gives at once what
+# has been typed, without Enter too, and shows no key. The count is the bound, for a key that is held down. Whoever calls
+# this ignores the signals first, that of Ctrl+Z too, since each would leave the terminal so.
+#
+# It does nothing without a terminal, and nothing where this start runs behind its shell: whoever sets the terminal there
+# is stopped for good. A ps that can't say so counts as that.
+throw_away() {
+    [ -t 0 ] || return 0
+    case $(ps -o stat= -p $$ 2>/dev/null) in
+    *+*) ;;
+    *) return 0 ;;
+    esac
+    as_it_was=$(stty -g 2>/dev/null) || return 0
+    stty -icanon -echo min 0 time "$1" 2>/dev/null
+    dd bs=1024 count=40 >/dev/null 2>&1
+    stty "$as_it_was" 2>/dev/null
+}
+# For the last time, whatever way this file ends. What is typed from then on is the shell's.
+leaves() {
+    trap '' HUP INT QUIT TERM TSTP
+    throw_away 0
+}
+trap leaves EXIT
 
 window=yes
 software=no
@@ -110,7 +137,7 @@ case $other in
     ;;
 esac
 echo $$ >run/process
-trap 'rm -f run/process' EXIT
+trap 'rm -f run/process; leaves' EXIT
 
 # QEMU itself.
 qemu=$(command -v qemu-system-x86_64)
@@ -271,12 +298,19 @@ if [ $filled = yes ]; then
     # Its lines have to be seen too.
     [ -t 0 ] && [ -t 1 ] ||
         stop "Please start this in Terminal: --full-screen waits until you press Enter there."
+    # Only what is typed after the question answers it. Behind this, Ctrl+C stops the start as before.
+    trap '' HUP INT QUIT TERM TSTP
+    throw_away 0
+    trap not_started HUP INT QUIT TERM
+    trap - TSTP
     # It hides this window, so how to leave comes first, with the time that a person needs to read it. Nothing of an
     # earlier start has been touched yet.
     say "" "In full screen, a Mac hides the window's buttons." \
         "To leave, press Command+Tab to come back to this window, and then Control+C." \
+        "Once it fills your screen, press no key until the typing program comes." \
+        "If a blue list of boot devices comes, press Esc once, and the start goes on." \
         "Press Enter, and it fills your screen. To stop now, press Control+C."
-    # An input that ends without Enter is no Enter, and neither is a "no", or a line typed before the question.
+    # An input that ends without Enter is no Enter, and neither is a "no".
     read -r answer && [ -z "$answer" ] || not_started
 fi
 
@@ -349,6 +383,30 @@ plain() {
         LC_ALL=C cat "$@" | LC_ALL=C tr -c '\012\015\040-\176' '?' |
             LC_ALL=C sed "s/$(printf '\r')\$//" | LC_ALL=C tr '\015' '?'
     } 2>/dev/null
+}
+# Whether the system's console says that lines of the record were lost, "before" the checks' last line or "behind" it, as
+# "$1" asks (TASKS item 444).
+lost() {
+    for notice in @LOST@; do
+        plain @LOG@ | LC_ALL=C awk -v begins="$notice" -v asked="$1" -v last='@LAST_LINE@' '
+            index($0, last) { behind = 1 }
+            index($0, begins) == 1 && (behind ? "behind" : "before") == asked { found = 1; exit }
+            END { exit !found }' && return 0
+    done
+    return 1
+}
+# Where the record is, as the last row of a start that has the checks' last line. "$1" is its result.
+where_it_is() {
+    if lost before; then
+        say "The record is in @LOG@, in this folder."
+        if [ -n "$1" ]; then
+            say "Some of its lines were lost, but the result above is still right."
+        else
+            say "Some of its lines were lost."
+        fi
+        return
+    fi
+    say "The full record is in @LOG@, in this folder."
 }
 # What the record says of a stop, on one row two spaces in, without the first word of its line, and cut to @FAULT_WIDTH@
 # characters with "..." (TASKS item 338). "$1" is what the start file looked for, and "$2" which line to say:
@@ -713,10 +771,20 @@ sees_it_end() {
     [ $forced = no ] ||
         say "" "QEMU did not quit when asked, so after @END_WAIT@ seconds the start file made it quit."
 }
+# From here on no signal takes the result away, or QEMU's time to end. What was typed until QEMU's end is thrown away
+# before the result, and what comes after it too, until nobody has typed for a second.
+is_over() {
+    trap '' HUP INT QUIT TERM TSTP
+    sees_it_end
+    throw_away 10
+}
 if [ $window = yes ]; then
     # Where it fills the screen, how to leave was said before.
     if [ $filled = no ]; then
-        say "It is running in its own window. To leave, close that window."
+        say "It is running in its own window. To leave, close that window." \
+            "If you do not see it, it may be behind other windows or on another desktop." \
+            "Press no key in it until the typing program comes." \
+            "If a blue list of boot devices comes, press Esc once, and the start goes on."
         # It opens with the machine's screen of 1280 by 800 as it is. With zoom-to-fit=on alone it would open so
         # small that nobody can read it. On a Mac another start fills the screen. In GTK's window another size is
         # the person's to choose. SDL's has no way that we have seen work.
@@ -730,15 +798,17 @@ if [ $window = yes ]; then
                 "and it hides the window's buttons."
             ;;
         gtk)
-            say "To make it larger or smaller:" "press Ctrl, Alt and the plus or the minus key together."
+            say "To make it larger or smaller, wait for the typing program. Then press Ctrl, Alt" \
+                "and the plus or the minus key together."
             ;;
         esac
         # The machine's tablet keeps QEMU from taking the pointer. A Mac's title and SDL's speak of releasing it all the
-        # same, and the keys are for a QEMU that does take it.
+        # same, and the keys are for a QEMU that does take it. Nobody can wait for the program without a pointer, so these
+        # are the one exception to "Press no key in it", whatever the keyboard's check makes of them.
         keys="Ctrl, Alt and G"
         [ $display != cocoa ] || keys="Control, Option and G"
         say "Your mouse pointer can leave the window, whatever its title says." \
-            "If not, press $keys together."
+            "If not, press $keys together, at any time."
     fi
     # Ctrl+C in this window does what closing the machine's does: the machine ends, and then comes its result, if it had
     # one, or else what to do with the record. It is how to leave a full screen, and in any other window it must not end
@@ -760,8 +830,7 @@ if [ $window = yes ]; then
     done
     # A second Ctrl+C does not take the result away. Nor do held keys use up the time that QEMU has to end: each would
     # end the sleep and the ps in there too (TASKS item 443).
-    trap '' HUP INT QUIT TERM
-    sees_it_end
+    is_over
     if [ -n "$stopping" ]; then
         finished || {
             unfinished "Stopped."
@@ -771,7 +840,7 @@ if [ $window = yes ]; then
     fi
 else
     say "It is running without a window, and ends when it has finished or has stopped." \
-        "To leave before, press Ctrl+C."
+        "To leave before, press Ctrl+C. If nothing happens, press it again."
     # A signal that comes before the machine's number is known is acted on once it is, so that none
     # leaves QEMU running. Ctrl+\ is one of them: a shell keeps it from what runs behind it (TASKS item 424).
     stopping=
@@ -807,9 +876,7 @@ else
         sleep 1
     done 2>/dev/null
     [ -z "$outcome" ] || kill $machine 2>/dev/null
-    # As in a window: from here on no signal takes the result away, or QEMU's time to end.
-    trap '' HUP INT QUIT TERM
-    sees_it_end
+    is_over
     # Nobody asked it to end, so how it ended counts.
     [ -n "$stopping$outcome" ] || outcome=$ended_with
     # Ctrl+C, as in a window: the result, if it had one, or else what to do with the record.
@@ -857,6 +924,9 @@ if finished; then
         say "" "@NAME@ finished its checks, and then it stopped by itself." \
             "That is a fault, even if every check passed." \
             "What it said last is at the end of its record, @LOG@."
+        if [ $window = yes ] && lost behind; then
+            say "  The end of the record is missing some lines."
+        fi
         advice "Please keep that file and report it. START-HERE.txt says how."
         exit 1
     fi
@@ -869,6 +939,12 @@ if finished; then
     }
     # The same of the first such line alone.
     said_before() { each_before "$1" | LC_ALL=C sed -n 1p; }
+    # The same of each such line behind the checks' last one.
+    each_behind() {
+        plain @LOG@ | LC_ALL=C awk -v begins="$1" -v last='@LAST_LINE@' '
+            behind && index($0, begins) == 1 { print substr($0, length(begins) + 1) }
+            index($0, last) { behind = 1 }'
+    }
     # The result is the last page's own sentence, which says whether a failure is expected. That is the system's
     # to say and not this file's: it knows more of the machine than the names of the checks.
     result=$(said_before '@RESULT@')
@@ -921,7 +997,108 @@ if finished; then
                 "  That is no fault."
         ;;
     esac
-    say "The full record is in @LOG@, in this folder."
+    # What became of the program that a person types into. It runs behind the checks' last line, so the result says nothing
+    # of it (TASKS item 444; ADR-0021's Amendment 2, P5). These rows are only for a start with a window: without one this
+    # file ends the machine at that line, and behind it only a stop of the system counts. And they are only under a result.
+    # Each is this file's own, and has nothing from the record. "asks" is what the start asks for in the end: nothing, or
+    #   report   a report, for a row that says what is wrong;
+    #   memory   the same, for memory that was not shown to be free;
+    #   gaps     the same, for the lines that the record's end lacks, where nothing else asks;
+    #   busy     another start, for memory that could not be counted in time;
+    #   again    another start, since the program had not started yet;
+    #   running  a report only if the person did not leave by themselves.
+    asks=
+    gaps=
+    if [ $window = yes ] && lost behind; then
+        gaps=yes
+    fi
+    if [ $window = yes ] && [ -n "$result" ]; then
+        # Behind the line that says it started, the first one is on its end and the next one on its memory. Only the first
+        # of the two comes if it did not start.
+        about=$(each_behind '@PROGRAM@')
+        ending=$(printf '%s\n' "$about" | LC_ALL=C grep -v -x -F '@STARTED@' | LC_ALL=C sed -n 1p)
+        memory=$(printf '%s\n' "$about" | LC_ALL=C grep -v -x -F '@STARTED@' | LC_ALL=C sed -n 2p)
+        case $ending in
+        '@DID_NOT_START@')
+            say "  The typing program FAILED: it did not start."
+            asks=report
+            ;;
+        '@BY_A_FAULT@'*)
+            say "  The typing program FAILED: an error ended it."
+            asks=report
+            ;;
+        '')
+            if [ -n "$about" ]; then
+                # Whoever pressed Ctrl+C left while it ran, and knows that.
+                [ -n "$stopping" ] || {
+                    say "  The typing program was still running when the window closed."
+                    asks=running
+                }
+            elif [ -z "$gaps" ] && [ -z "$(each_before '@PROGRAM@')" ]; then
+                # Not where lines are missing, since its line can be one of those. Nor where a line before the last one
+                # says why it was not to start.
+                say "  The typing program had not started yet."
+                asks=again
+            fi
+            ;;
+        esac
+        case $memory in
+        '@NOT_ACCOUNTED_FOR@')
+            say "  The system could not show that the typing program's memory was free again."
+            asks=${asks:+report}
+            asks=${asks:-memory}
+            ;;
+        '@NOT_IN_TIME@')
+            say "  The typing program's memory could not be counted in time."
+            asks=${asks:+report}
+            asks=${asks:-busy}
+            ;;
+        esac
+    fi
+    if [ -n "$gaps" ]; then
+        say "  The end of the record is missing some lines."
+        case $asks$outcome in
+        0 | running0) asks=gaps ;;
+        *) asks=report ;;
+        esac
+    fi
+    [ -z "$asks" ] || say ""
+    case $asks in
+    report | memory | gaps)
+        [ $asks != memory ] || say "That is the simulated computer's memory, and not yours."
+        [ $asks != gaps ] || say "One of them may have said that the typing program failed."
+        say "Please keep @LOG@, in this folder, and report it." "START-HERE.txt says how."
+        exit 1
+        ;;
+    esac
+    # Under a result that asks for something itself, its own request is the one that stands. So nobody is asked to start
+    # again there, or told that nothing is wrong. Nor is whoever pressed Ctrl+C before the program had started: they know
+    # that they left. The row stays, since they may not know that it never came.
+    case $asks$outcome in
+    busy0)
+        say "That is the simulated computer's memory, and not yours." \
+            "Your computer may only have been busy. Please close other programs and start" \
+            "it again: each start is a new one." \
+            "If this happens twice, please keep @LOG@ and report it." \
+            "START-HERE.txt says how."
+        exit 1
+        ;;
+    again0)
+        [ -n "$stopping" ] || {
+            say "If you left at that moment, nothing is wrong." \
+                "Please start it again: each start is a new one." \
+                "If this happens twice, please keep @LOG@ and report it." \
+                "START-HERE.txt says how."
+            exit 1
+        }
+        ;;
+    esac
+    where_it_is "$result"
+    if [ "$asks" = running ] && [ $outcome = 0 ]; then
+        say "If you closed the window to leave, nothing is wrong. If it closed by itself," \
+            "or the program had stopped answering, please report it." \
+            "START-HERE.txt says how."
+    fi
     exit $outcome
 fi
 unfinished "It ended before @NAME@ had finished."

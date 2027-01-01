@@ -148,11 +148,10 @@ pub(crate) fn images() -> Vec<(String, &'static str, &'static str)> {
         };
         (label, package, ring3::USERSPACE_TARGET)
     }));
-    images.push((
-        format!("the boot medium's program (`{}`)", ring3::MEDIUM_PACKAGE),
-        ring3::MEDIUM_PACKAGE,
-        ring3::USERSPACE_TARGET,
-    ));
+    images.extend(ring3::MEDIUM_PACKAGES.map(|package| {
+        let label = format!("a boot medium's program (`{package}`)");
+        (label, package, ring3::USERSPACE_TARGET)
+    }));
     images
 }
 
@@ -1156,13 +1155,13 @@ mod tests {
         for package in ring3::carried_packages() {
             assert!(packages.contains(&package), "{package}");
         }
-        // The Loader Service and the boot medium's program, by name: no kernel carries the second, and it is
-        // an image all the same (TASKS item 247).
-        for package in ["intuence-loader-service", "file-program"] {
+        // The Loader Service and the programs of the two boot media, by name: no kernel carries those two, and they are
+        // images all the same (TASKS items 247 and 444).
+        for package in ["intuence-loader-service", "file-program", "typing-program"] {
             let listed = packages.iter().filter(|p| **p == package);
             assert_eq!(listed.count(), 1, "{package}");
         }
-        assert_eq!(images.len(), 2 + ring3::carried_packages().count() + 1);
+        assert_eq!(images.len(), 2 + ring3::carried_packages().count() + 2);
     }
 
     /// The gate itself, on this repository's real `cargo metadata` and `cargo tree`.

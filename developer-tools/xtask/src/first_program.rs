@@ -2,16 +2,18 @@
 //! the loader must not take (ADR-0002 Amendment 8, F1 to F4; TASKS item 245).
 //!
 //! The kernel's Loader Service starts the program, and the check "program from its file" looks at what it
-//! did ([`started_markers`]; TASKS item 247). Until the first program exists (TASKS item 248), the image is
-//! that of `tests/kernel/file-program`, the one that the build's Loader Service knows
-//! ([`ring3::file_image`]). It is signed in memory with the test key
+//! did ([`started_markers`]; TASKS item 247). The image is the one that the build's Loader Service knows
+//! ([`ring3::file_image`]): that of `tests/kernel/file-program` on the media of our own boots, and that of
+//! `desktop/typing-program` on the package's (TASKS item 444). It is signed in memory with the test key
 //! `boot/uefi/trust` holds the public half of, as the kernel is, and with fixed bytes, for the test keys
 //! only: the same program gets the same signature each time, also on a host that gives no random numbers.
 //! Every boot medium a boot test starts from has it ([`crate::stage`]). A boot that needs another file,
 //! or none, puts it there after the medium is laid out ([`absent`] and the functions beside it).
-//! The package a tester downloads (`package`) has the same file, byte for byte, and its kernel is held to it
-//! ([`check_known`]). That kernel starts the program once, and has no code for the other runs that our own boots
+//! A medium takes it from the folder that its kernel was built into ([`Medium`]; TASKS item 444), and the kernel is held
+//! to it ([`check_known`]). So the package a tester downloads (`package`) and the boots of its kernel have the program of
+//! that kernel's own build. That kernel starts the program once, and has no code for the other runs that our own boots
 //! make ([`check_runs`]; TASKS item 275).
+//! Whatever is written to a medium is what the program's ELF gives at that moment ([`put`]).
 //!
 //! What the loader and the kernel say of the image is held against the image itself
 //! ([`check_listed`]): its length, its root, which pages may be executable, and what the program has
@@ -31,7 +33,8 @@ use vnbf_pack::exe;
 use vnbf_pack::sign::{sign_program, sign_to_be_refused};
 use vnbf_pack::{HostKey, SignError, SignOptions, Signer as _};
 
-use crate::{OsRandom, Result, Scenario, TEST_SIGNING_TIME, read_file, repo_root, ring3};
+use crate::ring3::{self, Medium};
+use crate::{OsRandom, Result, Scenario, TEST_SIGNING_TIME, read_file, repo_root};
 
 /// The file's name in `\EFI\INTUENCE`.
 pub(crate) const FILE: &str = "FIRST.PROGRAM";
@@ -93,19 +96,30 @@ fn line(words: &str) -> String {
 /// What the check says of its first run, whose program is started, in this order. The figures are left out:
 /// [`check_listed`] looks at those that the build knows.
 fn first_run_markers() -> Vec<String> {
+    let mut markers = ready_markers();
+    markers.push(line(
+        "the program ran from its file and ended with 0x46494c45, and is to end with 0x46494c45",
+    ));
+    markers
+}
+
+/// What the check says until a program lies ready.
+fn ready_markers() -> Vec<String> {
     vec![
         line("the Loader Service ended after "),
         " us and left a program ready; each of the two had its limits and its handles and no others before anything ran in it".into(),
         line(MAPPED),
         line("beside them the program has the pages of system.core and of its start record alone; page tables: "),
-        line("the program ran from its file and ended with 0x46494c45, and is to end with 0x46494c45"),
     ]
 }
 
-/// What the check says in the package's kernel, which makes that run alone (TASKS item 275).
+/// What the check says in the package's kernel, which makes one program ready and does not start it there: it waits until
+/// the checks have ended (TASKS items 275 and 444). What it holds until then is `typed_start`'s to read.
 fn one_run_markers() -> Vec<String> {
-    let mut markers = first_run_markers();
-    markers.push(line("all that the one run made is gone: "));
+    let mut markers = ready_markers();
+    markers.push(line(
+        "the program waits until the checks have ended, and holds ",
+    ));
     markers
 }
 
@@ -170,12 +184,12 @@ pub(crate) fn check_runs(what: &str, kernel: &[u8], ours: bool) -> Result {
     })
 }
 
-/// Holds `kernel`, the finished image named `what`, to the file that every medium has: its Loader Service knows this
-/// very program. Another build's kernel has a program of its own, so this shows that the two are the same.
-pub(crate) fn check_known(what: &str, kernel: &[u8]) -> Result {
+/// Holds `kernel`, the finished image named `what`, to the file that `medium` has: its Loader Service knows this very
+/// program.
+pub(crate) fn check_known(medium: Medium, what: &str, kernel: &[u8]) -> Result {
     // They are made with what the kernel is held to.
-    images()?;
-    ring3::check_kernel(None, what, kernel)
+    images(medium)?;
+    ring3::check_kernel(medium.target().as_deref(), what, kernel)
 }
 
 /// Makes `scenario`, which goes on to the kernel's last line, ask that the check fails, once and with `why`
@@ -207,10 +221,37 @@ struct Images {
     signed: Vec<u8>,
 }
 
-/// The images, made once in a run. A second call would give the same bytes.
-fn images() -> Result<&'static Images> {
-    static IMAGES: OnceLock<Result<Images>> = OnceLock::new();
-    IMAGES.get_or_init(make).as_ref().map_err(String::clone)
+/// What is made once in a run for each medium, each apart from the other.
+struct ForEach<T> {
+    ours: OnceLock<T>,
+    package: OnceLock<T>,
+    twin: OnceLock<T>,
+}
+
+impl<T> ForEach<T> {
+    const fn new() -> Self {
+        Self {
+            ours: OnceLock::new(),
+            package: OnceLock::new(),
+            twin: OnceLock::new(),
+        }
+    }
+
+    /// The one of `medium`, which `make` makes if this is the first time that anybody asks for it.
+    fn get(&self, medium: Medium, make: impl FnOnce(Medium) -> T) -> &T {
+        let kept = match medium {
+            Medium::Ours => &self.ours,
+            Medium::Package => &self.package,
+            Medium::Twin => &self.twin,
+        };
+        kept.get_or_init(|| make(medium))
+    }
+}
+
+/// The images of `medium`'s program, made once in a run. A second call would give the same bytes.
+fn images(medium: Medium) -> Result<&'static Images> {
+    static IMAGES: ForEach<Result<Images>> = ForEach::new();
+    IMAGES.get(medium, make).as_ref().map_err(String::clone)
 }
 
 /// The test key, if the loader's copy of its public half is this one. It signs with fixed bytes, for the test
@@ -241,8 +282,8 @@ fn sign_options() -> Result<SignOptions> {
     })
 }
 
-fn make() -> Result<Images> {
-    let packed = ring3::file_image()?;
+fn make(medium: Medium) -> Result<Images> {
+    let packed = ring3::file_image(medium)?;
     let signed = sign(&packed)?;
     Ok(Images { packed, signed })
 }
@@ -253,14 +294,33 @@ pub(crate) fn sign(packed: &[u8]) -> Result<Vec<u8>> {
         .map_err(|e| format!("vnbf-pack sign-program: {e}"))
 }
 
-/// Writes the signed image into `directory`, the medium's `\EFI\INTUENCE`.
-pub(crate) fn put(directory: &Path) -> Result {
-    replace(directory, &images()?.signed)
+/// Writes the signed image into `directory`, the `\EFI\INTUENCE` of `medium`.
+///
+/// It has to be what the program's ELF gives at this moment. The checks of a program's code read that ELF, and a kernel
+/// is held to it as well ([`check_known`]). So the file that a person gets is the program that was looked at (TASKS item
+/// 444).
+pub(crate) fn put(medium: Medium, directory: &Path) -> Result {
+    let file = &images(medium)?.signed;
+    check_same(file, &sign(&ring3::file_image_again(medium)?)?)?;
+    replace(directory, file)
 }
 
-/// The signed image.
+/// Fails unless `file`, a medium's program, is `again`, which its ELF gives now.
+fn check_same(file: &[u8], again: &[u8]) -> Result {
+    if file == again {
+        return Ok(());
+    }
+    let same = file.iter().zip(again).take_while(|(a, b)| a == b).count();
+    Err(format!(
+        "the boot medium's program isn't what its ELF gives now: they are the same for {same} bytes, and have {} and {} (TASKS item 444)",
+        file.len(),
+        again.len()
+    ))
+}
+
+/// The signed image of our own medium's program.
 pub(crate) fn signed() -> Result<Vec<u8>> {
-    Ok(images()?.signed.clone())
+    Ok(images(Medium::Ours)?.signed.clone())
 }
 
 fn replace(directory: &Path, bytes: &[u8]) -> Result {
@@ -308,7 +368,7 @@ fn a_kernel(work: &Path) -> Result<Vec<String>> {
 fn in_the_kernels_role(work: &Path) -> Result<Vec<String>> {
     let (kernel_key, _) = crate::test_keys()?;
     let image = sign_to_be_refused(
-        &images()?.packed,
+        &images(Medium::Ours)?.packed,
         &kernel_key,
         Role::Kernel,
         &sign_options()?,
@@ -390,8 +450,8 @@ fn wrong_mldsa87(work: &Path) -> Result<Vec<String>> {
 /// `boot/uefi/trust`, and the signing step refuses them for any other (TASKS item 275).
 fn by_an_unknown_key(work: &Path) -> Result<Vec<String>> {
     let key = HostKey::from_test_seed(UNKNOWN_KEY, Box::new(OsRandom));
-    let file =
-        sign_program(&images()?.packed, &key, ID, &sign_options()?).map_err(|e| not_signed(&e))?;
+    let packed = &images(Medium::Ours)?.packed;
+    let file = sign_program(packed, &key, ID, &sign_options()?).map_err(|e| not_signed(&e))?;
     replace(&directory(work), &file)?;
     Ok(Vec::new())
 }
@@ -461,7 +521,7 @@ fn code_section(image: &[u8]) -> Result<u16> {
 pub(crate) fn scenarios(unsigned: &[u8], signed: &[u8]) -> Result<Vec<(Scenario, Vec<u8>)>> {
     let damaged = format!(
         "section {} does not match its digest",
-        code_section(&images()?.signed)?
+        code_section(&images(Medium::Ours)?.signed)?
     );
     let boots: [(&'static str, crate::QemuArgs, &str); 8] = [
         (
@@ -624,12 +684,12 @@ fn to_the_end(scenario: &mut Scenario, why: &str) {
     has_to_fail(scenario, why, crate::BOOT_VERDICT);
 }
 
-/// What the loader and the kernel must have said of the image this run put on the medium: the
+/// What the loader and the kernel must have said of the image this run put on `medium`: the
 /// loader's line is in `loader`, the kernel's in `kernel`. And what the kernel says that the program has
 /// mapped must be what the build's plan has for the same file.
-pub(crate) fn check_listed(loader: &str, kernel: &str) -> Result {
-    check_mapped(kernel, planned()?)?;
-    let image = &images()?.signed;
+pub(crate) fn check_listed(medium: Medium, loader: &str, kernel: &str) -> Result {
+    check_mapped(kernel, planned(medium)?)?;
+    let image = &images(medium)?.signed;
     for (what, text, line) in expected(image, &test_key()?.public_keys().key_id())?
         .iter()
         .zip([loader, kernel])
@@ -645,14 +705,14 @@ pub(crate) fn check_listed(loader: &str, kernel: &str) -> Result {
     Ok(())
 }
 
-/// What the program has mapped by the build's plan, in the words of the kernel's check. Worked out once in a
+/// What `medium`'s program has mapped by the build's plan, in the words of the kernel's check. Worked out once in a
 /// run.
-fn planned() -> Result<&'static str> {
-    static PLANNED: OnceLock<Result<String>> = OnceLock::new();
+fn planned(medium: Medium) -> Result<&'static str> {
+    static PLANNED: ForEach<Result<String>> = ForEach::new();
     // The images first: they are made with what the plan is made from.
-    images()?;
+    images(medium)?;
     PLANNED
-        .get_or_init(ring3::file_mapped)
+        .get(medium, ring3::file_mapped)
         .as_deref()
         .map_err(String::clone)
 }
@@ -709,6 +769,82 @@ mod tests {
     #[test]
     fn the_key_is_the_loaders() {
         assert!(test_key().unwrap().is_test_key());
+    }
+
+    /// The package's medium is the one of two folders: that of the package's kernel, and that of the same kernel whose
+    /// record stays open. It is no other folder's: not Cargo's own, nor the one of the package's kernel in the panic boot,
+    /// nor one below or beside the right ones. The twin's is that of one folder. And each medium takes its program from a
+    /// folder that gives that same medium.
+    #[test]
+    fn a_medium_goes_by_the_folder_of_its_kernel() {
+        let package = crate::alpha::target();
+        for folder in [&package, &crate::target_dir().join("open-record")] {
+            assert_eq!(Medium::of(Some(folder)), Medium::Package, "{folder:?}");
+        }
+        let twin = crate::target_dir().join("alpha-twin");
+        assert_eq!(Medium::of(Some(&twin)), Medium::Twin);
+        for other in [
+            crate::target_dir(),
+            crate::target_dir().join("alpha-panic"),
+            package.join("alpha"),
+            package.join("open-record"),
+            package.join("alpha-twin"),
+            twin.join("alpha"),
+            "alpha".into(),
+            "open-record".into(),
+            "alpha-twin".into(),
+        ] {
+            assert_eq!(Medium::of(Some(&other)), Medium::Ours, "{other:?}");
+        }
+        assert_eq!(Medium::of(None), Medium::Ours);
+        for medium in [Medium::Ours, Medium::Package, Medium::Twin] {
+            assert_eq!(Medium::of(medium.target().as_deref()), medium);
+        }
+    }
+
+    /// What one medium has is never handed out for another, whichever was asked for first, and each is made once.
+    #[test]
+    fn each_medium_has_what_was_made_for_it() {
+        let (ours, package, twin) = (Medium::Ours, Medium::Package, Medium::Twin);
+        for (first, second) in [
+            (ours, package),
+            (package, ours),
+            (ours, twin),
+            (twin, ours),
+            (package, twin),
+            (twin, package),
+        ] {
+            let kept = ForEach::new();
+            assert_eq!(*kept.get(first, |medium| (medium, 1)), (first, 1));
+            assert_eq!(*kept.get(second, |medium| (medium, 2)), (second, 2));
+            for (medium, number) in [(first, 1), (second, 2)] {
+                assert_eq!(*kept.get(medium, |medium| (medium, 3)), (medium, number));
+            }
+        }
+    }
+
+    /// A medium's file is the one that its ELF gives, whole: one bit, a byte less or a byte more is another one.
+    #[test]
+    fn a_file_that_its_elf_does_not_give_is_refused() {
+        let again = b"the program's file";
+        assert_eq!(check_same(again, again), Ok(()));
+        let (mut first, mut last) = (again.to_vec(), again.to_vec());
+        first[0] ^= 1;
+        last[17] ^= 1;
+        let longer = [&again[..], b"\0"].concat();
+        for (file, same) in [
+            (&first[..], 0),
+            (&last[..], 17),
+            (&again[..17], 17),
+            (&longer[..], 18),
+        ] {
+            let said = check_same(file, again).unwrap_err();
+            let words = format!(
+                "they are the same for {same} bytes, and have {} and 18 ",
+                file.len()
+            );
+            assert!(said.contains(&words), "{said}");
+        }
     }
 
     /// The key signs the same statement twice with the same bytes, so no build of the program needs random
@@ -956,9 +1092,10 @@ mod tests {
         }
     }
 
-    /// The package's kernel makes the first of our runs and no other (TASKS item 275). Its boot asks for the lines of
-    /// that run, in the place where another kernel has them all, and for one that says that all of it is gone. It
-    /// fails at a word of each run that it has not, and no line that it has to say has one.
+    /// The package's kernel makes the first of our runs ready and no other (TASKS item 275), and starts it once the checks
+    /// have ended (TASKS item 444). Its boot asks for the lines of that run until the program lies ready, in the place where
+    /// another kernel has them all, and for one that says that it waits. It fails at a word of each run that it has not,
+    /// and no line that it has to say has one.
     #[test]
     fn the_packages_kernel_says_one_run_in_the_same_place() {
         let started = started_markers();
@@ -971,13 +1108,14 @@ mod tests {
         ]
         .concat();
         of_one_run(&mut scenario);
-        let first = &started[..5];
-        assert!(first[4].contains("the program ran from its file"));
-        let gone = "intuence-kernel: program from its file: all that the one run made is gone: ";
+        // The fifth line of ours says that the program ran and ended, which here is said behind the checks' last line.
+        let first = &started[..4];
+        assert!(started[4].contains("the program ran from its file"));
+        let waits = "intuence-kernel: program from its file: the program waits until the checks have ended, and holds ";
         let meant = [
             &["before".to_string()][..],
             first,
-            &[gone.to_string(), "after".to_string()],
+            &[waits.to_string(), "after".to_string()],
         ];
         assert_eq!(scenario.markers, meant.concat());
         assert_eq!(scenario.failures[..before.len()], before);

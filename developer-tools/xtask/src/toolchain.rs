@@ -440,6 +440,13 @@ pub(crate) fn alpha_panic_config() -> Result<Vec<String>> {
     kernel_flag_config(r#"["--cfg","intuence_alpha","--cfg","intuence_panic_boot"]"#)
 }
 
+/// The same with the alpha's flag and `--cfg intuence_open_record`: the package's kernel whose record stays open behind
+/// the checks' last line, for tests alone (TASKS item 444). Only `open_record::build` and its Clippy run use it, into
+/// `target/open-record`.
+pub(crate) fn open_record_config() -> Result<Vec<String>> {
+    kernel_flag_config(r#"["--cfg","intuence_alpha","--cfg","intuence_open_record"]"#)
+}
+
 /// [`image_config`] and, for the kernel's target only, `flags`, a TOML array.
 fn kernel_flag_config(flags: &str) -> Result<Vec<String>> {
     let mut config = image_config()?;
@@ -1264,6 +1271,12 @@ mod tests {
                 "",
                 "intuence_alpha intuence_panic_boot",
             ),
+            (
+                "open_record_config",
+                open_record_config(),
+                "",
+                "intuence_alpha intuence_open_record",
+            ),
             // Of a ring-3 build. It is here because it stands in this file like the others.
             ("userspace_config", userspace_config(), "", ""),
         ];
@@ -1277,6 +1290,7 @@ mod tests {
             ("intuence_bench_kernel", crate::bench::MARKER),
             ("intuence_bench_minimal", crate::bench::MARKER),
             ("intuence_late_ap", crate::late_ap::MARKER),
+            ("intuence_open_record", crate::open_record::MARKER),
             ("intuence_panic_boot", crate::panic_boot::MARKER),
             ("intuence_real_computer", crate::real_computer::MARKER),
             ("intuence_silent_cpu", crate::silent_cpu::MARKER),

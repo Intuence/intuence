@@ -410,7 +410,9 @@ intuence-kernel: too little memory: 79 MiB free as the checks began, and they ne
                 &[("$given", &mib.to_string())],
             ),
         };
-        format!("To leave before, press Ctrl+C.\n\n{said}{next}")
+        format!(
+            "To leave before, press Ctrl+C. If nothing happens, press it again.\n\n{said}{next}"
+        )
     }
 
     fn ended(record: &str) -> std::result::Result<Ended, String> {

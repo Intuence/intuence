@@ -36,7 +36,8 @@
 //! stopped ([`crate::last_report`]).
 //!
 //! **Who may be lent it:** whoever names [`lend_display`], which the gate on listed names keeps to the boot
-//! proof until the compositor's threat model names a holder (ADR-0021 G2 and G4).
+//! proofs and, in the package's kernel, to the one place that starts the program a person types into (ADR-0021
+//! Amendment 2, P1; TASKS item 444). Anyone else waits for the compositor's threat model to name a holder (G2 and G4).
 //!
 //! **What it costs.** Clearing the screen at a hand-over is one write for each four bytes of it, to
 //! write-combining memory, and one SFENCE after them all. Its write-combining figures are not measured
@@ -620,6 +621,12 @@ pub(crate) fn retry() {
     }
 }
 
+/// Whether `loan` is the last one that was made in this boot, open or not: for the comparison of a program that has
+/// just been lent the display with what it has to be.
+pub(crate) fn is_last(loan: Loan) -> bool {
+    LOANS.load(Ordering::Acquire) == loan.0
+}
+
 /// The loans there have been: as long as that does not change, nobody but the console had the screen.
 #[cfg(intuence_alpha)]
 pub(crate) fn loans() -> u64 {
@@ -627,10 +634,11 @@ pub(crate) fn loans() -> u64 {
 }
 
 /// Whether a loan is over and the display is still on its way back ([`retry`]): for as long as a processor does
-/// not answer, that is so.
+/// not answer, that is so. Whoever also wants to know who has the screen asks this first, and [`LENDING`] behind it: the
+/// console has the screen before the way back counts as over.
 #[cfg(intuence_alpha)]
 pub(crate) fn returning() -> bool {
-    RETURNING.any()
+    RETURNING.any_before_the_state()
 }
 
 /// Whether the display is lent to nobody in this boot, since a proof of it failed.

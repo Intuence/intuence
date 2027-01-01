@@ -77,10 +77,10 @@ fn key_for(character: char) -> Input {
 }
 
 impl Desk {
-    /// 640 by 400 pixels, with the keyboard. The field has room for seven lines, and each of them
+    /// 640 by 480 pixels, with the keyboard. The field has room for eleven lines, and each of them
     /// for 576 units.
     fn new(script: Script) -> Self {
-        Self::with(script, (640, 400), Scale::PLAIN, 4_096)
+        Self::with(script, (640, 480), Scale::PLAIN, 4_096)
     }
 
     fn with(script: Script, size: (i32, i32), scale: Scale, bytes: usize) -> Self {
@@ -102,6 +102,7 @@ impl Desk {
             own!("Some keys are lost."),
             own!("The field is full."),
             own!("The pad is off."),
+            own!("The rest is here."),
         ]);
         let pixels = (width * height) as usize;
         let (drawn, shown) = (kept(vec![0; pixels]), kept(vec![0; pixels]));
@@ -192,10 +193,10 @@ impl Desk {
         self.layer.shown()[y * self.width + x]
     }
 
-    /// Where the cursor is, at 640 by 400 pixels: its row, and its first and last column. Only the
+    /// Where the cursor is, at 640 by 480 pixels: its row, and its first and last column. Only the
     /// cursor is as high as its row.
     fn cursor(&self) -> Option<(usize, usize, usize)> {
-        for row in 0..7 {
+        for row in 0..11 {
             let high = |x: &usize| (0..24).all(|y| self.pixel(*x, 146 + 24 * row + y) == INK);
             let columns: Vec<usize> = (32..608).filter(high).collect();
             if let (Some(first), Some(last)) = (columns.first(), columns.last()) {
@@ -289,11 +290,11 @@ fn the_tree_says_what_there_is() {
     for script in Script::ALL {
         let mut desk = Desk::new(script);
         let before = concat!(
-            "1 Window \"Typing\" [0, 0, 640, 400]\n",
+            "1 Window \"Typing\" [0, 0, 640, 480]\n",
             // A label's box begins 8 units before its words, and ends 8 behind them.
             "  2 Label \"Type here\" [16, 24, 608, 42]\n",
             "  3 Label \"These are words to read.\" [16, 74, 608, 24]\n",
-            "  4 TextField \"Type here\" [24, 138, 592, 206] named by 2",
+            "  4 TextField \"Type here\" [24, 138, 592, 286] named by 2",
             " help \"Enter begins a new line.\" words \"\" cursor 0 Before",
             "; can have the keyboard; has the keyboard; many lines",
             "; to take the keyboard; to replace words\n",
@@ -305,15 +306,15 @@ fn the_tree_says_what_there_is() {
         desk.window.status(desk.status, 2, true).unwrap();
         desk.other(What::KeyboardLost);
         let after = concat!(
-            "1 Window \"Typing\" [0, 0, 640, 400]\n",
+            "1 Window \"Typing\" [0, 0, 640, 480]\n",
             "  2 Label \"Type here\" [16, 24, 608, 42]\n",
             "  3 Label \"These are words to read.\" [16, 74, 608, 24]\n",
             "  5 Label \"There is more above.\" [16, 106, 608, 24]; say changes aloud\n",
-            "  4 TextField \"Type here\" [24, 138, 592, 206] named by 2",
+            "  4 TextField \"Type here\" [24, 138, 592, 286] named by 2",
             " help \"Enter begins a new line.\" words \"sun\\n\" cursor 4 After",
             "; can have the keyboard; many lines",
             "; to take the keyboard; to replace words\n",
-            "  6 Label \"The field is full.\" [16, 352, 608, 24]; say changes aloud\n",
+            "  6 Label \"The field is full.\" [16, 432, 608, 24]; say changes aloud\n",
         );
         assert_eq!(desk.tree(), after, "{script:?}");
     }
@@ -424,7 +425,7 @@ fn what_can_not_be_made() {
     assert_eq!(window.add_label(long, LabelKind::Text), no_room);
     assert_eq!(window.add_status(&[long]), no_room);
     assert_eq!(window.add_status(&[]), no_room);
-    assert_eq!(window.add_status(&[own!("a"); 5]), no_room);
+    assert_eq!(window.add_status(&[own!("a"); 6]), no_room);
     for _ in 0..3 {
         window.add_label(fits, LabelKind::Text).unwrap();
     }
@@ -508,6 +509,7 @@ fn a_status_label_shows_the_first_text_that_holds() {
             (0, false, Some((5, "The pad is off."))),
             (3, false, None),
             // It comes back as another node.
+            (4, true, Some((6, "The rest is here."))),
             (1, true, Some((6, "Some keys are lost."))),
         ] {
             desk.window.status(desk.status, rank, holds).unwrap();
@@ -516,9 +518,11 @@ fn a_status_label_shows_the_first_text_that_holds() {
             assert_eq!(said(&desk), expected, "{script:?} {rank} {holds}");
             assert_eq!(desk.picture() == empty, expected.is_none());
         }
-        // A rank that it doesn't have, and controls that are no status label.
-        let refused = desk.window.status(desk.above, 1, true);
-        assert_eq!(refused, Err(Refused::NotSupported));
+        // Ranks that they don't have, and controls that are no status label.
+        for (label, rank) in [(desk.above, 1), (desk.status, 5)] {
+            let refused = desk.window.status(label, rank, true);
+            assert_eq!(refused, Err(Refused::NotSupported));
+        }
         let refused = desk.window.status(desk.field, 0, true);
         assert_eq!(refused, Err(Refused::NotSupported));
     }
@@ -615,6 +619,7 @@ fn a_field_takes_all_or_nothing() {
     assert_eq!(*desk.answers.last().unwrap(), Ok(Answer::Used));
     let full = desk.words();
     assert_eq!(full.len(), 4_096);
+    assert_eq!(desk.window.bytes(desk.field), Ok(4_096));
     desk.keys("z");
     assert_eq!(*desk.answers.last().unwrap(), Err(Refused::Full));
     assert!(desk.words() == full);
@@ -698,22 +703,23 @@ fn the_line_with_the_cursor_is_in_view_and_no_row_is_wasted() {
     for script in Script::ALL {
         let mut desk = Desk::new(script);
         let first = desk.picture();
-        // Eleven lines in a field of seven: the words, line by line, and all the way back.
-        for line in 0..11_usize {
-            let above = line.saturating_sub(6);
+        // Fifteen lines in a field of eleven: the words, line by line, and all the way back.
+        for line in 0..15_usize {
+            let above = line.saturating_sub(10);
             assert_eq!(desk.window.lines_above(desk.field), Ok(above), "{line}");
             assert_eq!(desk.cursor().unwrap().0, line - above, "{line}");
             desk.keys("m\n");
         }
-        for line in (0..11_usize).rev() {
+        for line in (0..15_usize).rev() {
             desk.backspace(2);
-            let above = line.saturating_sub(6);
+            let above = line.saturating_sub(10);
             assert_eq!(desk.window.lines_above(desk.field), Ok(above), "{line}");
             assert_eq!(desk.cursor().unwrap().0, line - above, "{line}");
         }
         assert!(desk.picture() == first);
         let refused = desk.window.lines_above(desk.status);
         assert_eq!(refused, Err(Refused::NotSupported));
+        assert_eq!(desk.window.bytes(desk.status), refused);
     }
 }
 
@@ -737,7 +743,7 @@ fn drawing_what_changed_gives_the_whole_picture() {
     let mut moves = Vec::new();
     // At 110 percent a line is 26.4 pixels high, so the picture can't be moved.
     for all in [100, 110, 150] {
-        let (width, height) = (360 * i32::from(all) / 100, 340 * i32::from(all) / 100);
+        let (width, height) = (336 * i32::from(all) / 100, 292 * i32::from(all) / 100);
         let scale = Scale::new(all, 100).unwrap();
         for script in Script::ALL {
             let desk = || Desk::with(script, (width, height), scale, 256);
@@ -792,6 +798,26 @@ fn nothing_leaves_its_row() {
     }
 }
 
+/// One key goes over the text a fixed number of times, also when the text is one letter with a pile
+/// of accents. So twice the accents cost twice the work, and not four times as much.
+#[test]
+fn twice_the_accents_cost_one_key_twice_the_work() {
+    for script in Script::ALL {
+        for key in [key_for('s'), press(BACKSPACE, 0)] {
+            let [once, twice] = [1_000, 2_000].map(|accents| {
+                let mut desk = Desk::new(script);
+                let pile = "m".to_owned() + &"\u{301}".repeat(accents);
+                desk.put(0, &pile).unwrap();
+                desk.engine.given.set(0);
+                desk.give(vec![key]);
+                desk.engine.given.get()
+            });
+            assert!(once > 1_000, "{script:?}: {once}");
+            assert!(twice <= 2 * once, "{script:?}: {once}, then {twice}");
+        }
+    }
+}
+
 #[test]
 fn a_word_that_is_too_long_goes_on_in_the_next_line() {
     for script in Script::ALL {
@@ -827,7 +853,7 @@ fn a_word_that_fits_again_goes_back() {
             let changed = desk.picture();
             desk.other(What::Size {
                 width: 640,
-                height: 400,
+                height: 480,
                 scale: Scale::PLAIN,
             });
             if changed != desk.picture() {
@@ -849,7 +875,7 @@ fn a_line_that_comes_back_moves_the_others_down() {
             // A line is 26.4 pixels high, so nothing can move, and all seven are drawn.
             (110, &["a\n", "b\n", "c\n", "d\n", "e\n", "f\n", "g"]),
         ] {
-            let size = (640 * i32::from(all) / 100, 400 * i32::from(all) / 100);
+            let size = (640 * i32::from(all) / 100, 340 * i32::from(all) / 100);
             let scale = Scale::new(all, 100).unwrap();
             let mut desk = Desk::with(script, size, scale, 64);
             desk.put(0, "a\nb\nc\nd\ne\nf\ng\n").unwrap();
@@ -988,7 +1014,7 @@ fn the_keyboard_is_shown_by_a_thicker_line_and_moves_no_word() {
         desk.other(What::KeyboardLost);
         assert_eq!(edge(&desk), [QUIET_LINE, GROUND, GROUND, GROUND]);
         let without = desk.picture();
-        for y in 146..146 + 168 {
+        for y in 146..146 + 264 {
             for x in 27..613 {
                 let cursor = y < 146 + 24 && (first..=last).contains(&x);
                 let at = y * 640 + x;
@@ -1000,8 +1026,8 @@ fn the_keyboard_is_shown_by_a_thicker_line_and_moves_no_word() {
 
 #[test]
 fn a_picture_that_is_too_small_is_refused() {
-    // The controls and one line of the field need 48 + 42 + 3 * 24 + 4 * 8 + 16 + 24 pixels.
-    for (height, expected) in [(234, Ok(Answer::Used)), (233, Err(Refused::NoRoom))] {
+    // The controls and one line of the field need 24 + 42 + 3 * 24 + 4 * 4 + 16 + 24 pixels.
+    for (height, expected) in [(194, Ok(Answer::Used)), (193, Err(Refused::NoRoom))] {
         let desk = Desk::with(Script::Plain, (640, height), Scale::PLAIN, 64);
         assert_eq!(desk.answers[0], expected);
         let drawn = desk.picture().iter().any(|pixel| *pixel != 0);
@@ -1009,7 +1035,70 @@ fn a_picture_that_is_too_small_is_refused() {
     }
 }
 
+/// A picture lower than 480 units has half the space around its controls, at each scale.
+#[test]
+fn a_low_picture_has_half_the_space() {
+    for all in [100, 125, 200] {
+        for (height, margin, gap) in [(480, 24, 8), (479, 12, 4), (400, 12, 4)] {
+            let pixels = |units: i32| units * i32::from(all) / 100;
+            let size = (pixels(640), pixels(height));
+            let scale = Scale::new(all, 100).unwrap();
+            let desk = Desk::with(Script::Plain, size, scale, 64);
+            let area = desk.window.root().place;
+            let places: Vec<Place> = desk.window.children().map(|node| node.place).collect();
+            let (margin, gap) = (Length::units(margin), Length::units(gap));
+            // A label's box is 8 units longer than its words at each end. So 4 stay free beside it
+            // in a low picture.
+            let beside = margin.minus(Length::units(8));
+            assert!(beside >= Length::units(4));
+            assert_eq!((places[0].start, places[0].top), (beside, margin));
+            assert_eq!(places[0].end(), area.length.minus(beside));
+            assert_eq!(places[1].top, places[0].bottom().plus(gap));
+            // Below the field come a gap, the row for the status, and the margin.
+            let below = gap.plus(Length::units(24)).plus(margin);
+            assert_eq!(places[2].bottom(), area.height.minus(below));
+        }
+    }
+}
+
 // Events.
+
+/// What came together is there at once, and nothing after it is.
+#[test]
+fn a_layer_says_whether_more_came_together() {
+    let mut desk = Desk::new(Script::Plain);
+    assert!(!desk.layer.more());
+    // A key and its word, and a key alone.
+    desk.layer.give(kept(vec![key_for('a'), press(TAB, 0)]));
+    for expected in [true, true, false] {
+        assert!(desk.layer.next().is_some());
+        assert_eq!(desk.layer.more(), expected);
+        // Asking changes nothing.
+        assert_eq!(desk.layer.more(), expected);
+    }
+    assert!(desk.layer.next().is_none());
+
+    // An accent that Backspace takes back gives no event, so nothing more is there.
+    let (drawn, shown) = (kept(vec![0; 1]), kept(vec![0; 1]));
+    let mut layer = MemoryLayer::new(drawn, shown, (1, 1), &WAITING).unwrap();
+    layer.give(kept(vec![press(0x05, 0), press(BACKSPACE, 0)]));
+    assert!(layer.next().is_some());
+    assert!(!layer.more());
+    assert!(layer.next().is_none());
+
+    // The picture stays until the news that the screen is gone was taken.
+    let gone = Event {
+        time: 0,
+        what: What::ScreenGone,
+    };
+    layer.give(kept(vec![Input::Other(gone)]));
+    assert!(layer.more() && layer.picture().is_some());
+    assert!(layer.next().is_some() && layer.picture().is_none());
+
+    assert_eq!(layer.now(), 0);
+    layer.set_clock(444);
+    assert_eq!(layer.now(), 444);
+}
 
 #[test]
 fn what_the_window_does_not_know_is_skipped() {
@@ -1224,7 +1313,8 @@ fn every_public_type_was_judged_by_what_it_tells() {
         "What",
         "Window",
     ];
-    // Boxes, scales and states; counts of bytes; and the program's own words.
+    // Boxes, the space around them, scales and states; counts of bytes; the program's own words; and
+    // the probe's engine, which keeps nothing.
     let tell_nothing = vec![
         "Actions",
         "Answer",
@@ -1234,6 +1324,7 @@ fn every_public_type_was_judged_by_what_it_tells() {
         "Handle",
         "LabelKind",
         "Length",
+        "Opaque",
         "Own",
         "Part",
         "Place",
@@ -1242,6 +1333,7 @@ fn every_public_type_was_judged_by_what_it_tells() {
         "Role",
         "Scale",
         "Side",
+        "Space",
         "States",
         "Turn",
         "View",
@@ -1252,7 +1344,7 @@ fn every_public_type_was_judged_by_what_it_tells() {
 }
 
 /// The probe for the no-panic check gets through every entry point of a window: the status, three
-/// events, the action and the lines above are not refused, and there are three nodes.
+/// events, the action, the lines above and the bytes are not refused, and there are three nodes.
 #[test]
 fn the_probe_goes_through_every_entry_point() {
     let size = What::Size {
@@ -1269,7 +1361,7 @@ fn the_probe_goes_through_every_entry_point() {
     let (drawn, shown) = (kept(vec![0; 256_000]), kept(vec![0; 256_000]));
     let mut layer = MemoryLayer::new(drawn, shown, (640, 400), &US).unwrap();
     let done = no_panic_probe(&events, memory, kept(vec![0; 64]), &mut layer);
-    assert_eq!(done, Ok(9));
+    assert_eq!(done, Ok(10));
 }
 
 /// The probe of the engine with a font lays out two lines, draws them, and asks for the steps last.

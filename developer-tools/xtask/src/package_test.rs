@@ -59,20 +59,25 @@ use framekernel::alpha_page::{
     RECORDED_UNMEASURED, UNMEASURED_TEXT,
 };
 use framekernel::bootproof::{self, Consequence, EXPECTED_EMPTY_IN_THE_ALPHA, Proof};
+use framekernel::report::CHECKS_ENDED_LINE;
 
 use crate::empty_checks::{self, Accepted, Machine};
 use crate::package::{self, Package};
 use crate::process_tree::{self, Running};
+use crate::ring3::Medium;
+use crate::screen::Image;
+#[cfg(windows)]
+use crate::screen::parse_ppm;
 #[cfg(unix)]
 use crate::second_monitor::SecondMonitor;
 use crate::settings::Settings;
 use crate::thrown_windows;
 use crate::{
-    Accel, BOOT_VERDICT, Completed, HALT_LINE, IOAPIC_FAILED, LATE_TIMER, NOT_MEASURED,
-    RTC_BASE_MARKER, Result, STOP_LOADER_BASELINE, STOP_REJECTED, Scenario, alpha,
-    check_kernel_lines, disk, first_program, is_pin_limit, package_lines, read_file, serial,
-    serial_line, slow_host_shown, stack_window_lines, swap_marker, system, target_dir, turns,
-    verdict_failed_beyond, verdict_so_far,
+    Accel, BOOT_VERDICT, Completed, IOAPIC_FAILED, LATE_TIMER, NOT_MEASURED, RTC_BASE_MARKER,
+    Result, STOP_LOADER_BASELINE, STOP_REJECTED, Scenario, alpha, check_kernel_lines, disk,
+    first_program, is_pin_limit, package_lines, read_file, serial, serial_line, slow_host_shown,
+    stack_window_lines, swap_marker, system, target_dir, turns, typed_start, verdict_failed_beyond,
+    verdict_so_far,
 };
 
 /// Where the package is unpacked: a name with what a careless script stumbles over.
@@ -1836,8 +1841,17 @@ const APART: Duration = Duration::from_secs(10);
 const RUNS_ON: Duration = Duration::from_secs(5);
 /// How soon the start file must end once QEMU has, as it does when a person closes the window, or once it was sent Ctrl+C's
 /// signal.
-#[cfg(unix)]
 const CLOSED: Duration = Duration::from_secs(30);
+/// How long QEMU's pipe may take to be there on Windows, from the start file's beginning: `start.cmd` first looks at each of
+/// the package's files and at QEMU (TASKS item 444).
+#[cfg(windows)]
+const OPENS: Duration = Duration::from_secs(120);
+/// How long an answer of QEMU's over that pipe may take, as over the socket ([`SecondMonitor`](crate::second_monitor)).
+#[cfg(windows)]
+const ANSWERED: Duration = Duration::from_secs(15);
+/// How long the screen is looked at for a page that has to come, as over the socket.
+#[cfg(windows)]
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// TASKS item 373: writes a stand-in for QEMU in `folder`'s `bin`, as alpha-qa's is, and gives that folder:
 /// - it answers `-display help` as the real QEMU does, with `sdl` added where that lists no window of its own, so
@@ -2047,11 +2061,15 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_a_window_by_control_c()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.types_into_the_program()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_a_processor_without_smap()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_the_kernel_s_own_halts()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.quotes_its_last_line_as_text()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.tells_of_the_typing_program()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.says_a_failed_qemu_s_words_safely()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
@@ -2264,6 +2282,10 @@ impl Tester<'_> {
             .ok_or("the start file did not say which QEMU and processor it took")?;
         let scenario = scenario(&self.machine(&chosen), &chosen.version);
         at_its_end(verdict, &log, &scenario)?;
+        // Nobody types here, and the start file ends QEMU at the checks' last line, or somebody does at any moment
+        // behind it. How far the program came by then is not fixed, but what the record may say of it is (TASKS item
+        // 444).
+        typed_start::check_so_far(&log)?;
         if let Some(line) = stack_window_lines(&log).first() {
             return Err(format!(
                 "the log names an address of a kernel stack: {line:?}"
@@ -2293,7 +2315,7 @@ impl Tester<'_> {
             };
             check_kernel_lines(&done, &self.machine(&chosen))?;
             // What the loader and the kernel say of the program's file, held to the file itself (TASKS item 275).
-            first_program::check_listed(&log, &log)?;
+            first_program::check_listed(Medium::Package, &log, &log)?;
         } else {
             println!(
                 "xtask: package-test: QEMU {} is not {TESTED}, so the kernel's log was held to its verdict, the network's results, the program's picture and the last line alone",
@@ -3074,7 +3096,7 @@ impl Tester<'_> {
         Ok(())
     }
 
-    /// TASKS item 424: Ctrl+C in a window, with the real QEMU. Once the record has the system's last line, it ends QEMU, and
+    /// TASKS item 424: Ctrl+C in a window, with the real QEMU. Once the record has the checks' last line, it ends QEMU, and
     /// the start gives the record's own result with its status, without "Stopped." and without calling QEMU's end an error.
     /// Where the loader refused the processor, the start says "Stopped." and the processor's rows, with status 130. Each
     /// is the other's control. At a terminal, Ctrl+C reaches the start file and QEMU at once, and QEMU could then end by
@@ -3091,7 +3113,7 @@ impl Tester<'_> {
         let monitor = SecondMonitor::new();
         let mut start = window(&monitor)?;
         let finished = start
-            .says(HALT_LINE)
+            .says(CHECKS_ENDED_LINE)
             .and_then(|()| start.interrupted())
             .and_then(|status| self.whole(&start, status))
             .and_then(|_| {
@@ -3151,6 +3173,84 @@ impl Tester<'_> {
             "xtask: package-test: not run: Ctrl+C in a window, whose stand-in for QEMU is a POSIX shell script"
         );
         Ok(())
+    }
+
+    /// TASKS item 444: somebody types into the program that starts behind the checks, in a start with a window, by the
+    /// start file and the real QEMU. The steps are [`typed_start`]'s: a word, Esc, and Esc once more at the question, each
+    /// once the screen is the page that the program has to show. Then the last page comes back, and the window is closed.
+    /// The start gives the good result with its status, and says nothing about the program, which ended as it should. The
+    /// record is held to the program's three lines, and what was typed stands nowhere in it. The window is the stand-in's,
+    /// as in [`Tester::holds_a_refusal_in_a_window`], and on Windows, where that can't run, the start file's own QEMU has
+    /// none ([`piped`]).
+    fn types_into_the_program(&self) -> Result {
+        println!(
+            "xtask: package-test: starting the package: in a window, with its program typed into"
+        );
+        self.typed_start()?;
+        println!(
+            "xtask: package-test: in a window, typed into: the program showed the word and its question, and ended at the second Esc; the last page came back, and what was typed stands nowhere in the record"
+        );
+        Ok(())
+    }
+
+    /// The start of [`Tester::types_into_the_program`], whose QEMU is the stand-in's.
+    #[cfg(unix)]
+    fn typed_start(&self) -> Result {
+        let mut monitor = SecondMonitor::new();
+        let bin = stand_in(&self.said.with_file_name("stand-in"), &monitor.args()?)?;
+        let mut start = self.begin(&[], true, Some(&bin))?;
+        let ended = self.typed_into(&mut start, &mut monitor);
+        if ended.is_err() && start.ended()?.is_none() {
+            // QEMU must not outlive a case that failed.
+            let _ = monitor.quit();
+        }
+        ended.map_err(|e| start.failed(e))
+    }
+
+    /// The start of [`Tester::types_into_the_program`] on Windows. QEMU waits for somebody at its pipe before it begins. One
+    /// that nobody came to, or whose case failed, ends with the start, as everything beneath it does ([`Running`]).
+    #[cfg(windows)]
+    fn typed_start(&self) -> Result {
+        let pipe = format!("intuence-typed-{}", std::process::id());
+        self.with_start_file(&piped(&pipe), || {
+            let mut start = self.begin(&[], true, None)?;
+            control_line::open(&pipe, OPENS)
+                .and_then(|line| self.typed_into(&mut start, &mut Pipe(Some(line))))
+                .map_err(|e| start.failed(e))
+        })
+    }
+
+    /// The steps of [`Tester::types_into_the_program`], in a start that has just begun.
+    fn typed_into(&self, start: &mut Start, monitor: &mut impl Monitor) -> Result {
+        start.says(typed_start::STARTED)?;
+        if !start.look()? {
+            return Err("no QEMU ran beneath it while the program ran".into());
+        }
+        let picture = typed_picture();
+        let mut machine = Typed {
+            monitor: &mut *monitor,
+            picture: &picture,
+            start: &mut *start,
+            began: Instant::now(),
+        };
+        typed_start::type_into(&mut machine, typed_start::By::PACKAGE)?;
+        let log = start.log();
+        let last = monitor.picture(&picture, &|image| alpha::shows_last(image, &log))?;
+        alpha::shows_last(&last, &log)?;
+        monitor.end()?;
+        let status = start.ends_soon("QEMU ended on \"quit\"")?;
+        let finished = self.whole(start, status)?;
+        typed_start::check(&finished.log, typed_start::By::PACKAGE)?;
+        // Between the result and this row [`tells`] lets no other one stand.
+        let words = start.words();
+        if !ends_with_the_full_record(&words, cfg!(windows)) {
+            let from = words.rfind("Its result:").unwrap_or(0);
+            return Err(format!(
+                "the program ended as it should, and the start file's last rows aren't those of a whole record: {:?}",
+                words.get(from..).unwrap_or(&words)
+            ));
+        }
+        start.left_nothing("its window was closed")
     }
 
     /// The Founder session's condition on TASKS item 374, and TASKS item 392 (SF-48): every line of the record that the
@@ -3460,6 +3560,86 @@ impl Tester<'_> {
             Ok(())
         })?;
         Ok(came)
+    }
+
+    /// TASKS item 444: what `start.cmd` says of the program that a person types into, and of lines that the record lacks,
+    /// by a start for each record of [`typing_records`]. Each must end by itself with its status, say its rows and no other
+    /// behind them, and make no file. Every start is made, and the failures are reported together.
+    #[cfg(windows)]
+    fn tells_of_the_typing_program(&self) -> Result {
+        let records = typing_records::records();
+        let began = Instant::now();
+        let mut failed = Vec::new();
+        for one in &records {
+            let changes = if one.window {
+                typing_records::changes()
+            } else {
+                quiet_record(START_FILE, 3)
+            };
+            let told = self.with_start_file(&changes, || {
+                let path = self.folder.join(LOG);
+                let record: String = one.lines.iter().map(|line| format!("{line}\r\n")).collect();
+                fs::write(&path, record).map_err(|e| format!("{}: {e}", path.display()))?;
+                let before = files_beside(&self.folder)?;
+                let mut start = self.begin(&[], one.window, None)?;
+                let ended = start.ends_within(REPEAT_BOUND).and_then(|status| {
+                    if status.code() != Some(one.status) {
+                        return Err(format!(
+                            "it ended with {status}, and not with {}",
+                            one.status
+                        ));
+                    }
+                    if let Some(wrong) = typing_records::wrong(one, &start.words()) {
+                        return Err(wrong);
+                    }
+                    let bytes = start.unprintable()?;
+                    if !bytes.is_empty() {
+                        return Err(format!(
+                            "the terminal got bytes that are no printable ASCII: {}",
+                            hex(&bytes)
+                        ));
+                    }
+                    start.left_nothing("it ended by itself")
+                });
+                ended.map_err(|e| start.failed(e))?;
+                let after = files_beside(&self.folder)?;
+                match after.iter().find(|path| !before.contains(path)) {
+                    Some(made) => Err(format!("it made a file: {}", made.display())),
+                    None => Ok(()),
+                }
+            });
+            let how = if told.is_ok() {
+                "as it has to be"
+            } else {
+                "WRONG"
+            };
+            println!(
+                "xtask: package-test: the typing program, record {} ({}): {how}",
+                one.number, one.what
+            );
+            if let Err(error) = told {
+                failed.push(format!("record {} ({}): {error}", one.number, one.what));
+            }
+        }
+        println!(
+            "xtask: package-test: the typing program: {} of {} records told of as they have to be, in {} s",
+            records.len() - failed.len(),
+            records.len(),
+            began.elapsed().as_secs()
+        );
+        if failed.is_empty() {
+            return Ok(());
+        }
+        Err(failed.join("\n"))
+    }
+
+    /// `start.sh` has the same rows, which its own host tests try with the same records (TASKS item 444).
+    #[cfg(not(windows))]
+    fn tells_of_the_typing_program(&self) -> Result {
+        println!(
+            "xtask: package-test: not run: start.cmd's rows on the typing program, which start.sh's own host tests have for it (TASKS item 444)"
+        );
+        Ok(())
     }
 
     /// TASKS item 390 and SF-47: what the start file says and leaves of QEMU's own words, where QEMU fails. A program in
@@ -3917,7 +4097,6 @@ impl Start {
     }
 
     /// Waits for its end after `what`, for at most [`CLOSED`].
-    #[cfg(unix)]
     fn ends_soon(&mut self, what: &str) -> Result<ExitStatus> {
         let since = Instant::now();
         loop {
@@ -4319,6 +4498,191 @@ fn without_its_check(name: &str) -> Vec<(String, String)> {
     vec![(from.into(), to)]
 }
 
+/// Where the pictures of a typed start go: beside [`FOLDER`] and not in it, since on Windows QEMU is given a path of
+/// printable ASCII alone (`control_line`).
+fn typed_picture() -> PathBuf {
+    target_dir().join("package").join("typed.ppm")
+}
+
+/// What a start in a window said before its last question on Windows, with the last row's own line end. Between the two
+/// stands one empty row, in which `cmd.exe` writes a space: `start.cmd` has `echo( & pause`. The question is in whatever
+/// language. A `pause` without a person gets the end of its input, and may or may not end its row. `None` if `words` end
+/// in another way.
+fn before_the_question(words: &str) -> Option<&str> {
+    let (rows, question) = words.trim_end_matches('\n').rsplit_once('\n')?;
+    let rows = rows.strip_suffix(' ').unwrap_or(rows);
+    (!question.trim().is_empty() && rows.ends_with('\n')).then_some(rows)
+}
+
+/// Whether `words`, all that a start in a window said, end with the row on its full record. What a start says of the typing
+/// program, of lines that are missing, or of how somebody left stands behind that row or takes its place. On Windows
+/// (`asks`) the last question stands behind it ([`before_the_question`]).
+fn ends_with_the_full_record(words: &str, asks: bool) -> bool {
+    let rows = if asks {
+        before_the_question(words)
+    } else {
+        Some(words)
+    };
+    let last = format!("\nThe full record is in {LOG}, in this folder.\n");
+    rows.is_some_and(|rows| rows.ends_with(&last))
+}
+
+/// A start of the package's as the steps of a typed start have it (TASKS item 444): the screen and the keys by QEMU's
+/// second control line, and the record that the start file's QEMU writes.
+struct Typed<'a, M> {
+    monitor: &'a mut M,
+    /// Where a picture of the screen goes. The last one stays there.
+    picture: &'a Path,
+    start: &'a mut Start,
+    began: Instant,
+}
+
+/// QEMU's second control line, as a typed start uses it: a socket on macOS and Linux, and a pipe on Windows.
+trait Monitor {
+    /// The screen as it is now, at `to`, once `seen` accepts it, or after some seconds as it is then.
+    fn picture(&mut self, to: &Path, seen: &dyn Fn(&Image) -> Result) -> Result<Image>;
+    /// Sends QEMU `orders`, which press keys, each with its pause in milliseconds behind it.
+    fn press(&mut self, orders: &[(&str, u64)]) -> Result;
+    /// QEMU's pointing devices, a row each, with a star before the current one.
+    fn pointers(&mut self) -> Result<Vec<String>>;
+    /// Tells QEMU to use the device with this number of that list.
+    fn point_with(&mut self, number: u32) -> Result;
+    /// Tells QEMU to end, as closing its window does, and waits until the line closes.
+    fn end(&mut self) -> Result;
+}
+
+#[cfg(unix)]
+impl Monitor for SecondMonitor {
+    fn picture(&mut self, to: &Path, seen: &dyn Fn(&Image) -> Result) -> Result<Image> {
+        self.look(to, seen)
+    }
+
+    fn press(&mut self, orders: &[(&str, u64)]) -> Result {
+        self.send(orders)
+    }
+
+    fn pointers(&mut self) -> Result<Vec<String>> {
+        SecondMonitor::pointers(self)
+    }
+
+    fn point_with(&mut self, number: u32) -> Result {
+        self.send(&[(&format!("mouse_set {number}"), 0)])
+    }
+
+    fn end(&mut self) -> Result {
+        self.quit()
+    }
+}
+
+/// The pipe's end on Windows. It is gone once QEMU was told to end.
+#[cfg(windows)]
+struct Pipe(Option<control_line::ControlLine<File>>);
+
+#[cfg(windows)]
+impl Pipe {
+    fn line(&mut self) -> Result<&mut control_line::ControlLine<File>> {
+        self.0
+            .as_mut()
+            .ok_or_else(|| "QEMU was told to end before".into())
+    }
+}
+
+#[cfg(windows)]
+impl Monitor for Pipe {
+    fn picture(&mut self, to: &Path, seen: &dyn Fn(&Image) -> Result) -> Result<Image> {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            self.line()?.new_picture(to, ANSWERED)?;
+            let image = parse_ppm(&read_file(to)?)?;
+            if seen(&image).is_ok() || Instant::now() > deadline {
+                return Ok(image);
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn press(&mut self, orders: &[(&str, u64)]) -> Result {
+        self.line()?.keys(&keys_of(orders)?, ANSWERED)
+    }
+
+    fn pointers(&mut self) -> Result<Vec<String>> {
+        let said = self.line()?.pointers(ANSWERED)?;
+        Ok(crate::second_monitor::pointers_in(&said))
+    }
+
+    fn point_with(&mut self, number: u32) -> Result {
+        self.line()?.point_with(number, ANSWERED)
+    }
+
+    fn end(&mut self) -> Result {
+        let line = self.0.take().ok_or("QEMU was told to end before")?;
+        line.quit(ANSWERED)
+    }
+}
+
+/// The names of the keys in `orders`, each with its pause. The steps of a typed start say `sendkey` before each, and the
+/// pipe's end says it itself.
+#[cfg(any(windows, test))]
+fn keys_of<'a>(orders: &[(&'a str, u64)]) -> Result<Vec<(&'a str, u64)>> {
+    orders
+        .iter()
+        .map(|&(order, pause)| {
+            let key = order
+                .strip_prefix("sendkey ")
+                .ok_or_else(|| format!("{order:?} presses no key"))?;
+            Ok((key, pause))
+        })
+        .collect()
+}
+
+/// What the test's own copy of `start.cmd` has for a typed start: a QEMU without a window, and its control line on the pipe
+/// `name`. Everything else of the start is the package's own.
+#[cfg(any(windows, test))]
+fn piped(name: &str) -> Vec<(String, String)> {
+    vec![(
+        "-display %display% -monitor none ".into(),
+        format!(
+            "-display none -chardev pipe,id=typed,path={name} -mon chardev=typed,mode=readline "
+        ),
+    )]
+}
+
+impl<M: Monitor> typed_start::Machine for Typed<'_, M> {
+    fn look(&mut self) -> Result<Image> {
+        // Whatever it shows: the steps judge it.
+        self.monitor.picture(self.picture, &|_| Ok(()))
+    }
+
+    fn press(&mut self, keys: &[(&str, u64)]) -> Result {
+        self.monitor.press(keys)
+    }
+
+    fn pointers(&mut self) -> Result<Vec<String>> {
+        self.monitor.pointers()
+    }
+
+    fn point_with(&mut self, number: u32) -> Result {
+        self.monitor.point_with(number)
+    }
+
+    fn record(&mut self) -> Result<String> {
+        if let Some(status) = self.start.ended()? {
+            return Err(format!(
+                "the start file ended with {status} while the program was typed into"
+            ));
+        }
+        Ok(self.start.log())
+    }
+
+    fn wait(&mut self, time: Duration) {
+        thread::sleep(time);
+    }
+
+    fn now(&self) -> Duration {
+        self.began.elapsed()
+    }
+}
+
 /// What the start file took, by its own words.
 struct Chosen {
     version: String,
@@ -4591,7 +4955,7 @@ fn needed(marker: &str) -> bool {
             .any(|begins| marker.starts_with(begins.trim_end()))
         || marker.starts_with("intuence-kernel: alpha: ")
         || marker == BOOT_VERDICT
-        || marker == HALT_LINE
+        || marker == CHECKS_ENDED_LINE
 }
 
 /// The kernel read the time of this computer: it is between the two, with some seconds' room for a
@@ -4620,7 +4984,7 @@ fn is_qemu(command: &str) -> bool {
 
 /// What the package's machine changes in the boot tests' markers: it has two PCI functions more. Its
 /// boot partition is a virtio disk, and not a SATA disk that hangs on the chipset's own controller,
-/// and it has a tablet.
+/// and its tablet hangs on a USB controller, which has a PCI Express capability.
 pub(crate) fn machine_markers(scenario: &mut Scenario) {
     for (old, new) in [
         (
@@ -4629,7 +4993,7 @@ pub(crate) fn machine_markers(scenario: &mut Scenario) {
         ),
         (
             "intuence-kernel: PCIe: bus mastering: 1 of 7 functions have a PCI Express capability; Transactions Pending clear on 1 of them after waiting ",
-            "intuence-kernel: PCIe: bus mastering: 1 of 9 functions have a PCI Express capability; Transactions Pending clear on 1 of them after waiting ",
+            "intuence-kernel: PCIe: bus mastering: 2 of 9 functions have a PCI Express capability; Transactions Pending clear on 2 of them after waiting ",
         ),
         (
             "intuence-kernel: IOMMU: unit 0 at 0xfed90000 (segment 0, 4 KiB of registers): 7 PCI scope(s), I/O APIC 0 (source ID 0xff00)",
@@ -4656,12 +5020,20 @@ pub(crate) fn machine_markers(scenario: &mut Scenario) {
 #[cfg(any(windows, test))]
 mod ctrl_c;
 
+/// Its pipe is Windows' alone too, and everything else in it is tested on every system.
+#[cfg(any(windows, test))]
+mod control_line;
+
 /// Its tests run the job's own script, with functions of bash in the place of programs.
 #[cfg(all(test, unix))]
 mod installer;
 
 #[cfg(test)]
 mod paths;
+
+/// Its starts run on Windows alone too, and its table and its judge are tested on every system.
+#[cfg(any(windows, test))]
+mod typing_records;
 
 #[cfg(test)]
 mod tests {
@@ -4869,9 +5241,8 @@ mod tests {
             };
             let asked = of_the_checks(&start);
             assert_eq!(asked, of_the_checks(&alpha::scenario(&machine).markers));
-            let gone =
-                "intuence-kernel: program from its file: all that the one run made is gone: ";
-            assert_eq!(asked.last().map(String::as_str), Some(gone));
+            let waits = "intuence-kernel: program from its file: the program waits until the checks have ended, and holds ";
+            assert_eq!(asked.last().map(String::as_str), Some(waits));
         }
     }
 
@@ -5017,7 +5388,7 @@ mod tests {
                     "intuence-kernel: alpha: the picture is o",
                     "intuence-kernel: alpha: the picture: wor",
                     framekernel::alpha_page::RECORDED,
-                    HALT_LINE.get(..40).unwrap(),
+                    CHECKS_ENDED_LINE,
                 ]
             );
         }
@@ -5188,7 +5559,7 @@ mod tests {
             again: "g".into(),
             report: "h".into(),
             again_text: vec!["i".into()],
-            stops: crate::package::STOPS,
+            ..package::texts()
         };
         let files = alpha_package::launcher::write(&texts);
         let script = files.iter().find(|f| f.name == "start.sh").unwrap();
@@ -5275,6 +5646,100 @@ mod tests {
         );
         assert!(rewritten("a b", &[("x".into(), "c".into())]).is_err());
         assert!(rewritten("a a", &[("a".into(), "c".into())]).is_err());
+    }
+
+    /// TASKS item 444: the pictures of a typed start go where QEMU's control line on Windows can name them. In the package's
+    /// own folder it couldn't.
+    #[test]
+    fn a_typed_start_s_pictures_go_where_windows_can_name_them() {
+        let build = target_dir();
+        let named = |path: &Path| {
+            control_line::in_quotation_marks(path.strip_prefix(&build).expect("in the build's"))
+        };
+        assert_eq!(
+            named(&typed_picture()),
+            Ok("\"package/typed.ppm\"".to_string())
+        );
+        let in_it = build.join("package").join(FOLDER).join("typed.ppm");
+        assert!(named(&in_it).is_err());
+    }
+
+    /// TASKS item 444: a start that ends well says nothing behind the row on its full record, but for the last question on
+    /// Windows. A row more is refused, and so is the row of a record with gaps.
+    #[test]
+    fn a_whole_record_s_row_is_the_last_one() {
+        let good = "It started, checked itself and finished. Its result:\n  89 of 89 checks passed.\nThe full record is in intuence-log.txt, in this folder.\n";
+        // As `cmd.exe` wrote it on Windows on 2027-01-01, and with a row that has no space in it.
+        let asked = |rows: &str| format!("{rows} \nPress any key to continue . . . \n");
+        assert!(ends_with_the_full_record(good, false));
+        assert!(ends_with_the_full_record(&asked(good), true));
+        assert!(ends_with_the_full_record(
+            &format!("{good}\nPress any key to continue . . . "),
+            true
+        ));
+        // A row behind the question, and a word in the row before it.
+        assert!(!ends_with_the_full_record(
+            &(asked(good) + "Please report it.\n"),
+            true
+        ));
+        assert!(!ends_with_the_full_record(
+            &asked(good).replace(" \nPress", " x\nPress"),
+            true
+        ));
+        for wrong in [
+            format!("{good}START-HERE.txt says how.\n"),
+            format!("{good}\nPlease report it.\n"),
+            good.replace("The full record is", "The record is"),
+            good.replace("The full record is", "  The full record is"),
+            String::new(),
+        ] {
+            assert!(!ends_with_the_full_record(&wrong, false), "{wrong:?}");
+            assert!(
+                !ends_with_the_full_record(&asked(&wrong), true),
+                "{wrong:?}"
+            );
+        }
+        // Without the question on Windows, and with one elsewhere.
+        assert!(!ends_with_the_full_record(good, true));
+        assert!(!ends_with_the_full_record(&asked(good), false));
+    }
+
+    /// TASKS item 444: a typed start on Windows changes the one line of `start.cmd` that starts QEMU in a window, and in it
+    /// the window and the monitor alone. The machine and the record are the package's own.
+    #[test]
+    fn a_typed_start_on_windows_has_a_pipe_in_the_window_s_place() {
+        let files = alpha_package::launcher::write(&crate::package::texts());
+        let cmd = files.iter().find(|file| file.name == "start.cmd");
+        let cmd = String::from_utf8(cmd.expect("start.cmd").bytes.clone()).expect("UTF-8");
+        let changed = rewritten(&cmd, &piped("intuence-typed-7")).expect("the window's line");
+        assert_eq!(cmd.lines().count(), changed.lines().count());
+        let differ: Vec<_> = cmd
+            .lines()
+            .zip(changed.lines())
+            .filter(|(old, new)| old != new)
+            .collect();
+        let line = |shown: &str| {
+            format!(
+                "\"%qemu%\" %machine% {shown} -serial file:{LOG} >{RUN_FOLDER}\\qemu-said.txt 2>&1"
+            )
+        };
+        let old = line("-display %display% -monitor none");
+        let new = line(
+            "-display none -chardev pipe,id=typed,path=intuence-typed-7 -mon chardev=typed,mode=readline",
+        );
+        assert_eq!(differ, [(old.as_str(), new.as_str())]);
+    }
+
+    /// The pipe's end says `sendkey` itself, so it gets each key's name alone, with its pause. An order that presses no key
+    /// is refused.
+    #[test]
+    fn the_keys_of_a_typed_start_are_named_without_their_order() {
+        let orders = [("sendkey a", 300), ("sendkey esc", 0)];
+        assert_eq!(keys_of(&orders), Ok(vec![("a", 300), ("esc", 0)]));
+        assert_eq!(
+            keys_of(&[("sendkey a", 300), ("info mice", 0)]),
+            Err("\"info mice\" presses no key".to_string())
+        );
     }
 
     /// TASKS item 390: the copy of QEMU's firmware alone is let off [`HOMES`], and off nothing else; every other file,
@@ -5988,8 +6453,10 @@ mod tests {
     /// files can print, one sentence says so (the other line with such a word prints nothing: it asks for the end of a
     /// good result), and they say that one behind the result alone, where it is one of the two good ones (`a_late_timer_is_told_of_behind_the_result` in `alpha-package`). The last page says "expected" in prose only
     /// where its result is one, and elsewhere only as a failed check's mark where the result asks for a report (owner
-    /// item 500). The refused timer's lines (TASKS item 269), three rows of TASKS item 428 and two of TASKS item 429 are
-    /// the only others, each one whole line matched exactly (owner item 499). Item 429's stand under the keyboard's check
+    /// item 500). The refused timer's lines (TASKS item 269), three rows of TASKS item 428, two of TASKS item 429 and three
+    /// of TASKS item 444 are the only others, each one whole line matched exactly (owner item 499). Item 444's are about the
+    /// program that a person types into, and stand under a good result alone
+    /// (`each_end_of_the_typing_program_has_its_row_and_what_to_do` in `alpha-package`). Item 429's stand under the keyboard's check
     /// where keys kept coming: "that is no fault" where the result asks for a new start, and "That is a fault" in a start
     /// without a window (`start_sh_names_each_check_that_was_not_checked` and its fellow for `start.cmd` in
     /// `alpha-package`). Of the timer's, each file has its condition, and the row that
@@ -6020,6 +6487,25 @@ mod tests {
             // Keys kept coming: with a window, where the result asks for a new start, and without one.
             format!("echo(    {}", texts.again_text[0]),
             format!("echo     That is a fault. Please keep {LOG} and report it."),
+            // The program that a person types into (TASKS item 444). Five lines print nothing: they ask what its two lines
+            // in the record say, and what the start asks for in the end. The next two name what went wrong.
+            format!(
+                "for /f \"delims=:\" %%a in ('^\"\"%system%\\findstr.exe\" /n /b /l /c:\"{0}{1}\" {LOG}^\"') do if \"%%a\"==\"%ending%\" set \"became=by_a_fault\"",
+                texts.program.begins, texts.program.by_a_fault
+            ),
+            format!(
+                "for /f \"tokens=1* delims=:\" %%a in ('^\"\"%system%\\findstr.exe\" /n /b /l /c:\"{0}{1}\" {LOG}^\"') do if \"%%a\"==\"%memory%\" if \"%%b\"==\"{0}{1}\" set \"freed=busy\"",
+                texts.program.begins, texts.program.not_in_time
+            ),
+            "if \"%became%\"==\"by_a_fault\" set \"asks=report\"".into(),
+            "if \"%asks%\"==\"busy\" goto busy_computer".into(),
+            ":busy_computer".into(),
+            "if \"%became%\"==\"by_a_fault\" echo   The typing program FAILED: an error ended it.".into(),
+            "if \"%freed%\"==\"busy\" echo   The typing program's memory could not be counted in time.".into(),
+            // And three are said under a good result alone, each beside what to do if it happens again.
+            "echo Your computer may only have been busy. Please close other programs and start".into(),
+            "echo If you left at that moment, nothing is wrong.".into(),
+            "echo If you closed the window or pressed Ctrl+C to leave, nothing is wrong.".into(),
         ];
         let again_rows: Vec<String> = texts
             .again_text
@@ -6044,6 +6530,16 @@ mod tests {
                     // Keys kept coming: with a window, where the result asks for a new start, and without one.
                     format!("*'{}') say {} ;;", texts.again, again_rows.join(" ")),
                     format!("\"    That is a fault. Please keep {LOG} and report it.\" \\"),
+                    // The program that a person types into (TASKS item 444). Three lines print nothing: they ask what
+                    // its line in the record says, and what the start asks for in the end.
+                    format!("'{}'*)", texts.program.by_a_fault),
+                    "asks=${asks:-busy}".into(),
+                    "busy0)".into(),
+                    // And three are said under a good result alone, each beside what to do if it happens again.
+                    "\"Your computer may only have been busy. Please close other programs and start\" \\".into(),
+                    "say \"If you left at that moment, nothing is wrong.\" \\".into(),
+                    "say \"If you closed the window to leave, nothing is wrong. If it closed by itself,\" \\"
+                        .into(),
                 ],
             ),
             ("start.cmd", "rem ", cmd_asks.clone(), cmd_refused.clone()),
@@ -6342,39 +6838,48 @@ mod tests {
         let (log, empty) = (record_from(tally), empty_checks::of_tally(tally));
         let result = alpha::recorded(&log).unwrap();
         assert!(
-            result.ends_with(" 1 FAILED and 3 had nothing to test, as expected here."),
+            result.ends_with(" 1 FAILED and 1 had nothing to test, as expected here."),
             "{result}"
         );
         assert!(alpha_page::is_good(result));
         let words = told(&log).unwrap();
-        let rows = "  FAILED: speculation controls\n  Nothing to test: IBPB at each change of process (no such guard here)\n  Nothing to test: i8042 (not in this package yet)\n  Nothing to test: keyboard (not in this package yet)\nThe full record is in ";
+        let rows = "  FAILED: speculation controls\n  Nothing to test: IBPB at each change of process (no such guard here)\nThe full record is in ";
         assert!(words.ends_with(rows), "{words}");
         let tells =
             |words: &str, empty: &Accepted| tells(words, &log, Accel::Tcg, alpha::WORKED, empty);
         assert_eq!(tells(&words, &empty), Ok(()));
         for wrong in [
             words.replace(
-                "  Nothing to test: keyboard (not in this package yet)\n",
+                "  Nothing to test: IBPB at each change of process (no such guard here)\n",
                 "",
             ),
-            words.replace("keyboard (not in", "keyboard (no longer in"),
+            words.replace("(no such guard here)", "(no such guard there)"),
         ] {
+            assert_ne!(wrong, words);
             let refused = tells(&wrong, &empty).unwrap_err();
             assert!(refused.contains("did not say"), "{refused}");
         }
-        // The package's own machine is the one that this record is of, and `boot-alpha`'s has the same list since TASKS
-        // item 275. The one of `boot-test` has IBPB alone.
-        let whole = format!("{}\n{log}", empty_checks::LACKS);
-        for machine in [Machine::PACKAGE, Machine::ALPHA] {
-            assert_eq!(empty_checks::check(&whole, &machine).as_ref(), Ok(&empty));
+        // The package's own machine is the one that this record is of. `boot-alpha`'s has the same list since TASKS item
+        // 275, and `boot-test`'s since TASKS item 444.
+        let whole = |log: &str| format!("{}\n{log}", empty_checks::LACKS);
+        for machine in [Machine::PACKAGE, Machine::ALPHA, Machine::WHOLE] {
+            let checked = empty_checks::check(&whole(&log), &machine);
+            assert_eq!(checked.as_ref(), Ok(&empty));
         }
-        let refused = empty_checks::check(&whole, &Machine::WHOLE).unwrap_err();
-        assert!(
-            refused.contains("too many: i8042, keyboard; missing: none; "),
-            "{refused}"
-        );
+        // A package whose machine has lost its keyboard: none of the three accepts its record.
+        let mut lost = tally;
+        for proof in [Proof::I8042, Proof::Keyboard] {
+            lost.record(proof, Answer::NothingToTest(Why::Missing));
+        }
+        for machine in [Machine::PACKAGE, Machine::ALPHA, Machine::WHOLE] {
+            let refused = empty_checks::check(&whole(&record_from(lost)), &machine).unwrap_err();
+            assert!(
+                refused.contains("too many: i8042, keyboard; missing: none; "),
+                "{refused}"
+            );
+        }
 
-        // One more, which the alpha's list does not have: the result asks for a report, marks the three, and no longer
+        // One more, which the alpha's list does not have: the result asks for a report, marks the other, and no longer
         // calls the failure expected. Its reason is the record's one for any such check, and no word of it is a calming
         // one.
         let mut more = tally;
@@ -6383,7 +6888,7 @@ mod tests {
         let result = alpha::recorded(&log).unwrap();
         assert!(
             result.ends_with(
-                " 1 FAILED, 4 had nothing to test (3 of them expected here). Please report it."
+                " 1 FAILED, 2 had nothing to test (1 of them expected here). Please report it."
             ),
             "{result}"
         );
@@ -6406,18 +6911,19 @@ mod tests {
         let tally = of_the_package(&[Proof::SpeculationControls]);
         let (log, empty) = (record_from(tally), empty_checks::of_tally(tally));
         let wrong = log.replace(
-            "keyboard (not in this package yet)",
-            "keyboard (something it needs did not work)",
+            "IBPB at each change of process (no such guard here)",
+            "IBPB at each change of process (something it needs did not work)",
         );
         assert_ne!(wrong, log);
         assert_eq!(alpha::recorded(&wrong), alpha::recorded(&log));
         assert_eq!(empty.is_of(&wrong), Ok(()));
         let words = told(&wrong).unwrap();
-        let row = "  Nothing to test: keyboard (something it needs did not work)\n";
+        let row =
+            "  Nothing to test: IBPB at each change of process (something it needs did not work)\n";
         assert!(words.contains(row), "{words}");
         assert_eq!(
             tells(&words, &wrong, Accel::Tcg, alpha::WORKED, &empty),
-            Err("the record's reason for keyboard is not the one of this machine's list (TASKS item 430): did not work, and not missing".into())
+            Err("the record's reason for IBPB at each change of process is not the one of this machine's list (TASKS item 430): did not work, and not missing".into())
         );
         let words = told(&log).unwrap();
         assert_eq!(
@@ -6439,25 +6945,23 @@ mod tests {
             .collect();
         assert_eq!(came.empty, expected, "{record}");
         assert_eq!(came.failed, BTreeSet::from(["speculation controls"]));
-        let line = format!("{RECORDED_EMPTY}keyboard (not in this package yet)\n");
+        let ibpb = Proof::Ibpb.name();
+        let line = format!("{RECORDED_EMPTY}{ibpb} (no such guard here)\n");
         assert_eq!(record.matches(&line).count(), 1, "{record}");
         for (what, broken) in [
             ("no row", record.replace(&line, "")),
             ("one row twice", record.replace(&line, &line.repeat(2))),
             (
                 "a reason of no row's",
-                record.replace(&line, &line.replace("not in this", "not on this")),
+                record.replace(&line, &line.replace("guard here", "guard there")),
             ),
             (
                 "a check that always has something to test",
-                record.replace(
-                    &line,
-                    &line.replace("keyboard", Proof::FrameAllocator.name()),
-                ),
+                record.replace(&line, &line.replace(ibpb, Proof::FrameAllocator.name())),
             ),
             (
                 "another count",
-                record.replace(" 3 had nothing to test", " 2 had nothing to test"),
+                record.replace(" 1 had nothing to test", " 2 had nothing to test"),
             ),
         ] {
             assert_ne!(broken, record, "{what}");
@@ -6482,23 +6986,20 @@ mod tests {
         let listed_alone = record_from(of_the_package(&[]));
         assert!(!listed_alone.contains(DEGRADED), "{listed_alone}");
         assert!(came_to(&listed_alone).is_ok(), "{listed_alone}");
-        for (check, listed) in [
-            (Proof::Ibpb, "no such guard here"),
-            (Proof::Keyboard, "not in this package yet"),
+        for (words, refuses) in [
+            ("something it needs did not work", "does not add up"),
+            (
+                "something it needs is missing",
+                "no such check with this reason",
+            ),
+            // The words that the keyboard had until TASKS item 444.
+            ("not in this package yet", "no such check with this reason"),
         ] {
-            let row = |words: &str| format!("{RECORDED_EMPTY}{} ({words})\n", check.name());
-            for (words, refuses) in [
-                ("something it needs did not work", "does not add up"),
-                (
-                    "something it needs is missing",
-                    "no such check with this reason",
-                ),
-            ] {
-                let turned = listed_alone.replace(&row(listed), &row(words));
-                assert_ne!(turned, listed_alone, "{check:?}");
-                let refused = came_to(&turned).unwrap_err();
-                assert!(refused.contains(refuses), "{check:?}, {words}: {refused}");
-            }
+            let turned =
+                listed_alone.replace(&line, &format!("{RECORDED_EMPTY}{ibpb} ({words})\n"));
+            assert_ne!(turned, listed_alone);
+            let refused = came_to(&turned).unwrap_err();
+            assert!(refused.contains(refuses), "{words}: {refused}");
         }
 
         // Two starts are alike only where the same checks had nothing to test. One not measured in the other is no
@@ -6550,8 +7051,9 @@ mod tests {
                 told[kind] += 1;
             }
         }
-        assert_eq!(told[0], EXPECTED_EMPTY_IN_THE_ALPHA.len());
-        assert!(told.iter().all(|&count| count > 1), "{told:?}");
+        // The alpha's list has one name since TASKS item 444.
+        assert_eq!((told[0], EXPECTED_EMPTY_IN_THE_ALPHA.len()), (1, 1));
+        assert!(told[1] > 1 && told[2] > 1, "{told:?}");
     }
 
     /// TASKS item 430, the Founder session's condition of 2026-12-30: no start of the package's is compared with another
@@ -6986,7 +7488,7 @@ mod tests {
             again: "g".into(),
             report: "h".into(),
             again_text: vec!["i".into()],
-            stops: crate::package::STOPS,
+            ..package::texts()
         };
         for name in ["start.sh", "start.cmd"] {
             let files = alpha_package::launcher::write(&texts);

@@ -46,6 +46,7 @@ version = "0.0.0"
 dependencies = [
  "intuence-abi",
  "intuence-kernel-client",
+ "intuence-lent-screen",
  "intuence-rendering",
  "intuence-rt",
 ]
@@ -188,6 +189,15 @@ name = "intuence-keys"
 version = "0.0.0"
 
 [[package]]
+name = "intuence-lent-screen"
+version = "0.0.0"
+dependencies = [
+ "intuence-controls",
+ "intuence-keys",
+ "intuence-rendering",
+]
+
+[[package]]
 name = "intuence-loader-outcome"
 version = "0.0.0"
 
@@ -273,6 +283,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "intuence-typing-rules"
+version = "0.0.0"
+dependencies = [
+ "intuence-controls",
+ "intuence-crypto",
+ "intuence-directory",
+ "intuence-font",
+ "intuence-keys",
+ "intuence-lent-screen",
+ "intuence-outline",
+ "intuence-rendering",
+ "intuence-typography",
+ "made-fonts",
+]
+
+[[package]]
 name = "intuence-typography"
 version = "0.0.0"
 dependencies = [
@@ -316,6 +342,22 @@ dependencies = [
  "intuence-abi",
  "intuence-kernel-client",
  "intuence-rt",
+]
+
+[[package]]
+name = "typing-program"
+version = "0.0.0"
+dependencies = [
+ "intuence-abi",
+ "intuence-controls",
+ "intuence-font",
+ "intuence-kernel-client",
+ "intuence-keys",
+ "intuence-lent-screen",
+ "intuence-rendering",
+ "intuence-rt",
+ "intuence-typing-rules",
+ "intuence-typography",
 ]
 
 [[package]]
@@ -405,8 +447,13 @@ dependencies = [
  "intuence-acpi-tables",
  "intuence-aml",
  "intuence-boot-info",
+ "intuence-controls",
  "intuence-crypto",
+ "intuence-font",
+ "intuence-keys",
  "intuence-test-reserved-memory",
+ "intuence-typing-rules",
+ "intuence-typography",
  "intuence-version",
  "pseudo-console",
  "vidl",

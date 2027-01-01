@@ -16,9 +16,12 @@
 //! loans end, but what was typed can still lie in memory or in a register after that. It is read without a lock, so a
 //! report may ask whatever its processor was doing.
 //!
-//! **Only the build for typed keys sets it so far** (`--cfg intuence_typed_keys`), where boots of their own look at the
-//! reports. In every other image nothing does, so its reports are what they were. The place in the kernel that starts a
-//! program for a person to type into will set it, and no such place exists yet.
+//! **Two builds set it.** The package's kernel does (`--cfg intuence_alpha`; TASKS item 444), in the one place that starts
+//! a program for a person to type into. And the build for typed keys does (`--cfg intuence_typed_keys`), where boots of
+//! their own look at the reports. In every other image nothing does, so its reports are what they were.
+//!
+//! **Besides the reports,** the kernel's line on a damaged page of a program's file asks the mark (`crate::sealed`), since
+//! which pages of a font are touched depends on the letters.
 #![forbid(unsafe_code)]
 
 use core::fmt;
@@ -33,7 +36,7 @@ static MARK: AtomicBool = AtomicBool::new(false);
 
 /// From here on a person may have typed into a program. Called before the program's loans begin. `cargo xtask check`
 /// holds this name to its callers, one by one.
-#[cfg(any(test, intuence_typed_keys))]
+#[cfg(any(test, intuence_alpha, intuence_typed_keys))]
 pub(crate) fn typed_text_from_here() {
     MARK.store(true, Ordering::Release);
 }

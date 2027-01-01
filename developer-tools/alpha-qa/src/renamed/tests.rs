@@ -14,7 +14,7 @@ fn record(ends: &str) -> Vec<u8> {
 /// The terminal of a start that finished.
 fn finished_terminal() -> String {
     format!(
-        "To leave before, press Ctrl+C.\n\n{TELLS}\n  {SENTENCE}\n  FAILED: speculation controls\n\
+        "To leave before, press Ctrl+C. If nothing happens, press it again.\n\n{TELLS}\n  {SENTENCE}\n  FAILED: speculation controls\n\
          The full record is in intuence-log.txt, in this folder.\n"
     )
 }

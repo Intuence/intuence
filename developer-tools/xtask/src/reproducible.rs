@@ -76,7 +76,9 @@ enum Image {
     /// The loader with one of the boots' features, or with none: what a release builds.
     Loader(Option<Loader>),
     /// Every program the kernel carries: each one's linker output, and each file
-    /// `vnbf-pack carried` writes for it. Then the same of the program on the boot medium, and its image.
+    /// `vnbf-pack carried` writes for it. Then the same of the program on the boot medium, and its image. Then the
+    /// linker output and the image of the program on the package's medium, which a person types into. The kernel that
+    /// this gate builds doesn't know that one.
     Programs,
     /// The Framekernel ELF, and the KRN image `vnbf-pack` turns it into, which is what boots.
     Kernel,
@@ -184,9 +186,15 @@ impl Image {
                 let refused = |file: &CarriedFile| InKernel::Refused {
                     code: code.contains(&file.file),
                 };
+                let packages = ring3::medium_files_in(target, ring3::Medium::Package)?;
                 let carried = carried.iter().map(|file| (file, InKernel::Held));
-                carried
+                let files: Vec<(&CarriedFile, InKernel)> = carried
                     .chain(beside.iter().map(|file| (file, refused(file))))
+                    .chain(packages.iter().map(|file| (file, InKernel::NotAsked)))
+                    .collect();
+                has_both_mediums(&files)?;
+                files
+                    .into_iter()
                     .map(|(file, asked)| Ok(program_file(file, asked, read_file(&file.path)?)))
                     .collect()
             }
@@ -208,6 +216,26 @@ impl Image {
             }
         }
     }
+}
+
+/// Fails unless what the linker wrote and the image are among `files`, for the program of each medium: the one of our own
+/// boots, and the one that a person types into (TASKS item 444). Without this look the gate could compare one of the two
+/// and say that all is the same.
+fn has_both_mediums(files: &[(&CarriedFile, InKernel)]) -> Result {
+    for program in ring3::MEDIUM_PROGRAMS {
+        for (kind, what) in [
+            (CarriedKind::Linked, "what the linker wrote"),
+            (CarriedKind::Image, "the image"),
+        ] {
+            let is_it = |file: &CarriedFile| file.program == program && file.kind == kind;
+            if !files.iter().any(|(file, _)| is_it(file)) {
+                return Err(format!(
+                    "the reproducible-build gate doesn't have {what} of `{program}`, the program on a boot medium"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The names of those of `files` that hold their program's code, by the descriptions among them.
@@ -561,7 +589,8 @@ fn keep(kept: &Path, build: &str, built: &[Built]) -> Result {
     Ok(())
 }
 
-/// A build of the kernel or of the loader with code that no ordinary image may hold, by a flag or by a Cargo feature.
+/// A build of the kernel or of the loader with code that no ordinary image may hold, by a flag or by a Cargo feature. Or a
+/// program for our own tests ([`TYPING_TWIN`]).
 pub(crate) struct SpecialBuild {
     /// What its lines say, and no other image may hold (F2). The build itself fails unless its image holds this, and for
     /// [`DEVELOPER_LOADER`] this gate does. So a search that finds nothing means something.
@@ -575,7 +604,7 @@ pub(crate) struct SpecialBuild {
 /// Every one that a flag makes (TASKS item 112, F2). This gate looks for them in the images of a normal build, and
 /// `package` in the files that a tester gets (TASKS item 479). The flags stand in `toolchain`, and its list of them is held
 /// to this one. The panic boot is TASKS item 242's as well.
-pub(crate) const SPECIAL_BUILDS: [SpecialBuild; 9] = [
+pub(crate) const SPECIAL_BUILDS: [SpecialBuild; 10] = [
     SpecialBuild {
         text: crate::bench::MARKER,
         whose: "a bench build's code",
@@ -610,6 +639,11 @@ pub(crate) const SPECIAL_BUILDS: [SpecialBuild; 9] = [
         text: crate::alpha::MARKER,
         whose: "the alpha's code",
         item: 240,
+    },
+    SpecialBuild {
+        text: crate::open_record::MARKER,
+        whose: "the kernel whose record stays open for our own tests",
+        item: 444,
     },
     SpecialBuild {
         text: crate::typed_keys::MARKER,
@@ -647,13 +681,25 @@ pub(crate) const DEVELOPER_LOADER: SpecialBuild = SpecialBuild {
     item: 479,
 };
 
-/// As [`special_build_in`], for what a tester gets: the loader in developer mode is refused there as well.
-pub(crate) fn not_for_testers_in(
-    bytes: &[u8],
-    own: Option<&[u8]>,
-) -> Option<&'static SpecialBuild> {
-    special_build_in(bytes, own)
-        .or_else(|| crate::bench::holds(bytes, DEVELOPER_LOADER.text).then_some(&DEVELOPER_LOADER))
+/// The twin of the program that a person types into: for our own tests it draws which keys it got (TASKS item 444). It is a
+/// program, and none that this gate builds. So it is no row of [`SPECIAL_BUILDS`] either. A test holds the text to the
+/// twin's source.
+pub(crate) const TYPING_TWIN: SpecialBuild = SpecialBuild {
+    text: b"typing-twin: for tests alone, and in no package for testers",
+    whose: "the twin of the program that a person types into, which shows what was typed",
+    item: 444,
+};
+
+/// What no tester gets, beside [`SPECIAL_BUILDS`].
+pub(crate) const NOT_FOR_TESTERS: [&SpecialBuild; 2] = [&DEVELOPER_LOADER, &TYPING_TWIN];
+
+/// As [`special_build_in`], for what a tester gets: those of [`NOT_FOR_TESTERS`] are refused there as well. The ones whose
+/// texts are in `own` are left out.
+pub(crate) fn not_for_testers_in(bytes: &[u8], own: &[&[u8]]) -> Option<&'static SpecialBuild> {
+    SPECIAL_BUILDS
+        .iter()
+        .chain(NOT_FOR_TESTERS)
+        .find(|build| !own.contains(&build.text) && crate::bench::holds(bytes, build.text))
 }
 
 /// Fails unless `built`, a file of `image`, holds the text of [`DEVELOPER_LOADER`] exactly if it is that loader's.
@@ -1129,19 +1175,38 @@ mod tests {
         }
     }
 
+    /// The typing program's twin is refused in what a tester gets, by the text that its own source has. The gate on the
+    /// images doesn't look for it: no image has a program from a boot medium in it.
+    #[test]
+    fn the_typing_programs_twin_is_known_by_its_text() {
+        let its = [b"\0", TYPING_TWIN.text, b"\0"].concat();
+        let found = not_for_testers_in(&its, &[crate::alpha::MARKER]).expect("its text");
+        assert_eq!(found.text, TYPING_TWIN.text);
+        let own: [&[u8]; 2] = [crate::alpha::MARKER, TYPING_TWIN.text];
+        assert!(not_for_testers_in(&its, &own).is_none());
+        assert!(special_build_in(&its, None).is_none());
+        let source = "desktop/typing-program/src/strip.rs";
+        let source = fs::read_to_string(crate::repo_root().join(source)).expect(source);
+        let line = format!(
+            "const MARK: &[u8] = b\"{}\";",
+            String::from_utf8_lossy(TYPING_TWIN.text)
+        );
+        assert_eq!(source.matches(&line).count(), 1, "{line}");
+    }
+
     /// The loader in developer mode is refused in what a tester gets, beside every special build. In the gate it has to hold
     /// its text, and no other image may. The gate builds it once, or it would show nothing of that.
     #[test]
     fn the_loader_that_starts_unsigned_kernels_is_known_by_its_text() {
         let its = [b"MZ ", DEVELOPER_LOADER.text, b"\0"].concat();
         assert!(special_build_in(&its, None).is_none());
-        let found = not_for_testers_in(&its, None).expect("its text");
+        let found = not_for_testers_in(&its, &[]).expect("its text");
         assert_eq!(found.item, 479);
-        assert!(not_for_testers_in(b"MZ a loader", None).is_none());
+        assert!(not_for_testers_in(b"MZ a loader", &[]).is_none());
         for build in &SPECIAL_BUILDS {
-            let found = not_for_testers_in(build.text, None).expect("a special build's text");
+            let found = not_for_testers_in(build.text, &[]).expect("a special build's text");
             assert_eq!(found.text, build.text);
-            assert!(not_for_testers_in(build.text, Some(build.text)).is_none());
+            assert!(not_for_testers_in(build.text, &[build.text]).is_none());
         }
         let mut its_own = 0;
         for &image in IMAGES {
@@ -1576,6 +1641,48 @@ mod tests {
         files.push(file(CarriedKind::Description, "p.rs"));
         assert_eq!(code_in(&files), Ok(vec!["p.1.bin".to_string()]));
         fs::remove_dir_all(&work).unwrap();
+    }
+
+    /// The gate compares two files of the program on each medium. Whichever of the four is missing is named, and no other
+    /// kind of file takes its place.
+    #[test]
+    fn the_gate_wants_the_program_of_each_medium() {
+        let file = |program, kind| CarriedFile {
+            program,
+            kind,
+            file: "f".into(),
+            path: PathBuf::new(),
+        };
+        let all = || {
+            vec![
+                file("another", CarriedKind::Linked),
+                file("file_program", CarriedKind::Linked),
+                file("file_program", CarriedKind::Image),
+                file("typing_program", CarriedKind::Linked),
+                file("typing_program", CarriedKind::Image),
+            ]
+        };
+        let asked = |files: Vec<CarriedFile>| {
+            let files: Vec<_> = files.iter().map(|f| (f, InKernel::NotAsked)).collect();
+            has_both_mediums(&files)
+        };
+        assert_eq!(asked(all()), Ok(()));
+        for (at, what) in [
+            (1, "what the linker wrote of `file_program`"),
+            (2, "the image of `file_program`"),
+            (3, "what the linker wrote of `typing_program`"),
+            (4, "the image of `typing_program`"),
+        ] {
+            let said = format!(
+                "the reproducible-build gate doesn't have {what}, the program on a boot medium"
+            );
+            let mut files = all();
+            files[at].kind = CarriedKind::Segment;
+            assert_eq!(asked(files), Err(said.clone()));
+            let mut files = all();
+            files.remove(at);
+            assert_eq!(asked(files), Err(said));
+        }
     }
 
     #[test]

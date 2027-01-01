@@ -4,8 +4,9 @@
 
 What this is
   An early test version of a new operating system, not a product. It starts in
-  a virtual machine on your computer, checks itself, shows the result and
-  stops. Nothing you type or click in it does anything yet.
+  a virtual machine on your computer, checks itself and shows the result. One
+  small test program lets you type. It does not save what you type, and sends
+  it nowhere. Never type a password there. Nothing there can be clicked yet.
   Start this version only in QEMU, with its start file: never in another
   virtual machine program, and never on a computer itself. It has none of
   the protections that a real computer needs.
@@ -46,6 +47,7 @@ How to start it
      Command Prompt, drag the file into its window, click in that window and
      press Enter. Change no setting of Windows for it.
   3. A window opens. Its first page says what happens next, and how to leave.
+     If you do not see it, it may be behind other windows or on another desktop.
      To see it fill a Mac's screen, close the window and start it again as in
      2, but type a space and --full-screen before you press Enter. It keeps
      its shape, so a wider screen, such as 16:9, shows black bands at the
@@ -53,29 +55,38 @@ How to start it
      Command and Tab to come back to Terminal, and then Control and C. Please
      do not click the window's green button: it does not make the page larger,
      and it hides the buttons.
-     On Linux and Windows, press Ctrl, Alt and the plus key together in the
-     window to make it larger, or the minus key to make it smaller. With the
-     QEMUs named above it is about 1280 by 825 pixels inside, so a screen of
-     1366 by 768 needs it smaller.
+     On Linux and Windows, wait for the typing program. Then press Ctrl, Alt and
+     the plus key together in the window to make it larger, or the minus key to
+     make it smaller. With the QEMUs named above it is about 1280 by 825 pixels
+     inside, so a screen of 1366 by 768 needs it smaller.
      The other window, with the start file's own lines, must stay open: the
-     result comes there too.
+     result comes there too. What you type there until then is thrown away.
      A start takes half a minute to a minute on the Mac it was measured on, an
      Apple M1 Max, and longer on a slower computer. Each check that passed is a
      dot, and one that failed is an X. A dash is a check that had nothing to
      test, which is no fault. One X is normal, and on Linux, with KVM, there
      can be two. The first page says where, and the last page says which and
-     why. If the last page says "Please report it", please do.
+     why.
+     After the checks, the typing program fills the window. Press no key in it
+     until the typing program comes: one of the checks is of the keyboard. If a
+     blue list of boot devices comes, press Esc once, and the start goes on: a
+     key came too early. Click in the window before you type. Press Esc to end
+     the program, twice if you typed something. Then the last page comes.
+     If the last page says "Please report it", please do.
+     If it says "Please start it again", do that, and press no key until the
+     typing program comes.
 
   sh start.sh --full-screen  on a Mac, over the whole screen. It first says how
                              to leave.
   sh start.sh --headless     without a window. It ends by itself, with its
-                             result or with why it stopped.
+                             result or with why it stopped. To leave before,
+                             press Ctrl+C, and again if nothing happens.
   sh start.sh --software     on Linux: with QEMU's software processor even
                              where your computer's own could be used, through
                              KVM.
   start.cmd --headless       on Windows, without a window.
   Without a window, the result in the terminal says whether a failure is
-  expected, in the last page's own words.
+  expected, in the last page's own words. You cannot type in such a start.
   On Windows, to leave such a start before it ends, press Ctrl+C. Windows may
   then ask you to confirm, for example "Terminate batch job (Y/N)?". It may ask
   more than once. Each time, type the letter for Yes and press Enter.
@@ -93,24 +104,33 @@ What it does on your computer
 
 How to remove it
   Close its window, and delete this folder and the ZIP file. If you installed
-  QEMU for this, it stays until you remove it the way you installed it. Nothing
-  else is left.
+  QEMU for this, it stays until you remove it the way you installed it. On a
+  Mac, if you let the Terminal app open a folder, macOS keeps that until you
+  change it in System Settings, under Privacy & Security. Nothing else is left.
 
 If something goes wrong
-  Before its last page, it is stuck if no new dot has come for @QUIET_WORDS@, or if
-  small technical lines have filled the window in place of the page. It then
-  stays like that. Close the window, or leave the full screen as in 3. Without
-  a window, it ends by itself after @QUIET_WORDS@ with nothing new in its record.
+  Until the typing program or the last page comes, it is stuck if no new dot
+  has come for @QUIET_WORDS@. At any time, it has stopped if small technical lines
+  have filled the window in place of the page. Close the window then, or leave
+  the full screen as in 3. Without a window, it ends by itself after @QUIET_WORDS@
+  with nothing new in its record.
   Then start again: the next start is a new try.
+  If your keys do nothing in the typing program, click in QEMU's window and try
+  again. If they still do nothing, the program has stopped answering. Closing
+  QEMU's window is the way out. In a Mac's full screen, press Command and Tab
+  to come back to Terminal, and then Control and C. Then please report it.
+  If a key types another letter or sign than the one printed on it, your
+  keyboard is not a US one. That is no fault: this version knows no other.
   Please keep @LOG@ of the start that failed, and copy it to another
   folder first, because later starts replace it. It says how far the start came,
   the date and time, and which processor the machine was given: with KVM, that
   is your computer's.
   You can report it on GitHub, with a free account there:
     https://github.com/Intuence/intuence/issues
-  A report there is public. Before you add a file, or anything you copied
-  from the terminal, please look in it for your user name and anything else
-  about you, and take them out. Your user name can be part of a folder's name.
+  A report there is public. Before you add a file or a picture, or anything you
+  copied from the start file's window, please look in it for your user name and
+  anything else about you, and take them out. A picture of the window shows what
+  you typed. Your user name can be part of a folder's name.
   In qemu-said.txt, look for paths such as C:\Users\yourname\Downloads\file,
   and write X in place of the folders.
 

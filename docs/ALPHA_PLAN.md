@@ -145,11 +145,11 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 
 - **Built already:** the kernel hands typed keys to the one program that has the right to the keyboard ([ADR-0022](adr/ADR-0022-typed-input.md)). The boot loader can check a signed program's file, and the kernel checks each of its pages (items 244 and 245). A signed program now starts from its file, once in each start of the package (items 246 to 248 and 275). Its key is a test key, like the kernel's.
 - **Refused, each seen in our own test starts:** a file with a bad signature, a file with a changed page, and a program that is not on the list. The package itself doesn't show these refusals.
-- **Built already, for the text:** Unicode's rules for letters and line breaks, the layout that says where each letter stands, a reader for font files, and a first label and text field (items 441, 442 and 445). They are libraries, tested on the development computer and at GitHub, and no program uses them yet.
-- **Built since 2027-01-01, so that it shows text:** the font itself, and the code that draws its letters into a program's picture (items 442 and 445). **To build:** the program that you type into (item 444). The font, Noto Sans, and the Unicode data are chosen, with their licences ([ADR-0024](adr/ADR-0024-text-and-first-controls.md)). Unicode's rules for words come with Alpha 3.
+- **Built already, for the text:** Unicode's rules for letters and line breaks, the layout that says where each letter stands, a reader for font files, and a first label and text field (items 441, 442 and 445). They are libraries, tested on the development computer and at GitHub. The program that you type into is the first that uses them.
+- **Built since 2027-01-01, so that it shows text:** the font itself, the code that draws its letters into a program's picture (items 442 and 445), and the program that you type into (item 444). The font, Noto Sans, and the Unicode data are chosen, with their licences ([ADR-0024](adr/ADR-0024-text-and-first-controls.md)). Unicode's rules for words come with Alpha 3.
 - **When it runs:** after the checks. It has the screen to itself, and it names the key that ends it. Then the result page comes back. It never asks for a password or any other secret.
 - **Who tries it before it is published:** one person from the project, on one Mac. No person has tried it on Linux or Windows. GitHub's machines start the package on both and read its result, which is not the same. Nobody from outside tries it first (owner item 662).
-- **Still owed:** the guide's words on how to send Control, Alt and Delete into QEMU's window.
+- **Control, Alt and Delete in QEMU's window** (settled on 2026-12-31): nobody has shown how a person sends them into it, so the guide says to close the window instead.
 
 ## Alpha 3: the first controls
 

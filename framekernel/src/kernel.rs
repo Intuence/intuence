@@ -58,6 +58,9 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
     let mut com1 = console::Console::boot_flow();
     // What each boot proof found, and what that means for this boot (ADR-0013).
     let mut proofs = Tally::new();
+    // The program that a person types into, from its check until the checks have ended (TASKS item 444).
+    #[cfg(intuence_alpha)]
+    let mut typing_program = None;
     // The boot flow's witness (ADR-0020 S2, point 4; TASKS item 93, the coordinating session's
     // ruling Q6): this flow never moves and never becomes a thread, so the witness holds for the
     // rest of the boot. Taken once, here, and passed down to what reads the processor index.
@@ -203,6 +206,9 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
         crate::alpha::reveal();
         halt();
     }
+    // Before the first check, so that the record of this build says what it is however early the boot ends.
+    #[cfg(intuence_open_record)]
+    let _ = writeln!(com1, "{}", crate::alpha::OPEN_RECORD);
     bootproof::begins(&mut com1, &[Proof::Backtrace]);
     proofs.record(Proof::Backtrace, prove_backtrace(&mut com1, &info));
 
@@ -575,7 +581,16 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
         // the examples above are (ADR-0016 R8).
         if random {
             bootproof::begins(&mut com1, &[Proof::FirstFile]);
+            #[cfg(not(intuence_alpha))]
             let started = crate::first_file::prove(&mut com1, here.index(), tsc_hz);
+            // The package's program is made ready and compared here, and started once the checks have ended (ADR-0021
+            // Amendment 2, P1 to P3; TASKS item 444).
+            #[cfg(intuence_alpha)]
+            let started = {
+                let (answer, ready) = crate::first_file::prepare(&mut com1, here.index(), tsc_hz);
+                typing_program = ready;
+                answer
+            };
             proofs.record(Proof::FirstFile, started);
         } else {
             let _ = writeln!(
@@ -701,10 +716,12 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
         SHORTFALL.get().copied(),
         proofs.failures().next().is_some(),
     );
-    // The alpha's build only: the picture that a program draws, for a person to see (TASKS item 240),
-    // and the last page (TASKS item 255). They change nothing of the verdict.
+    // The alpha's build only: the picture that a program draws, for a person to see (TASKS item 240), its own last line,
+    // the program that a person types into (TASKS item 444), and the last page (TASKS item 255). They change nothing of
+    // the verdict.
     #[cfg(intuence_alpha)]
-    crate::alpha::finished(flow, &mut com1, proofs, info.acpi_rsdp);
+    crate::alpha::finished(flow, &mut com1, proofs, info.acpi_rsdp, typing_program);
+    #[cfg(not(intuence_alpha))]
     let _ = report::write_halt(&mut com1);
     halt()
 }

@@ -1,0 +1,15 @@
+[package]
+name = "intuence-lent-screen"
+description = "The thin layer between Intuence UI's controls and a screen and keyboard that the kernel lent (no_std, no alloc; ADR-0021, ADR-0024 T10)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+intuence-controls = { path = "../controls" }
+intuence-keys = { path = "../../runtime/keys" }
+intuence-rendering = { path = "../rendering" }
+
+[lints]
+workspace = true

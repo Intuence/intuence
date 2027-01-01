@@ -445,7 +445,6 @@ impl Settings {
             accel: self.accel,
             cpu: cpu.into(),
             package: true,
-            machine: "i8042=off".into(),
             debug: self.debug,
             timeout: self.timeout,
             ovmf: self.ovmf.clone(),

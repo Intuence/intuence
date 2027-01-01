@@ -14,7 +14,9 @@
 //!   ([`crate::process::Ending::Damaged`]). This is the integrity fault of K6. Nothing repairs the
 //!   page: that is the Package Service's, which is not built. So the kernel remembers it: each later touch
 //!   of it ends its thread too, with no second comparison and no second line, however often a program is
-//!   started again.
+//!   started again. **Once a person may have typed into a program, that line isn't written** (`crate::typed_text`;
+//!   ADR-0021 Amendment 2, P5): which pages of a font a program touches depends on the letters. The place that
+//!   started the program says that a page of its file didn't match, and no more.
 //! - **A system call that reads its caller's memory** finds pages that no touch has entered yet, so
 //!   `syscall::copy_in` enters them as a touch would. The call itself never ends the thread: it fails
 //!   on its ordinary path, with everything it holds given back, and `syscall::run` ends the thread on
@@ -164,7 +166,8 @@ pub(crate) fn serve(space: &UserSpace, addr: u64, touch: Touch) -> Served {
             .page(page)
             .is_some_and(|bytes| crate::cit::page_is_right(image.page_hashes(), page, bytes));
         if !right {
-            if image.mark_wrong(page) {
+            // The page is marked in every case. Only the line depends on what somebody may have typed.
+            if image.mark_wrong(page) && !crate::typed_text::marked() {
                 let mut line = crate::console::Console::new();
                 let _ = writeln!(
                     line,

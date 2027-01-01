@@ -90,15 +90,18 @@ pub(crate) const CRATES: &[&str] = &[
     "typed-keys",
     "example-isolation",
     "example-messages",
+    "typing-program",
 ];
 /// The bodies of the runtime's `mem*` functions: a ring-3 crate the host tests too (S4-1's
 /// review, finding F6).
 pub(crate) const MEM_PACKAGE: &str = "intuence-rt-mem";
 
-/// A program that is linked against `system.core`: its package and binary, its name in the kernel or
-/// in what this build prints, and its entry if that is not the runtime's `_start`.
+/// A program that is linked against `system.core`: its package, its binary in that package, its name in the kernel or
+/// in what this build prints, and its entry if that is not the runtime's `_start`. A package can have a second binary, as
+/// the typing program's has its twin (TASKS item 444). So each names both, and a file goes by its binary.
 struct Program {
     package: &'static str,
+    bin: &'static str,
     name: &'static str,
     entry: Option<&'static str>,
 }
@@ -110,31 +113,37 @@ struct Program {
 const PROGRAMS: &[Program] = &[
     Program {
         package: "first-program",
+        bin: "first-program",
         name: "first_program",
         entry: None,
     },
     Program {
         package: "pin-program",
+        bin: "pin-program",
         name: "pin_program",
         entry: Some("intuence_pin_entry"),
     },
     Program {
         package: "example-isolation",
+        bin: "example-isolation",
         name: "example_isolation",
         entry: None,
     },
     Program {
         package: "example-messages",
+        bin: "example-messages",
         name: "example_messages",
         entry: None,
     },
     Program {
         package: "first-frame",
+        bin: "first-frame",
         name: "first_frame",
         entry: None,
     },
     Program {
         package: "typed-keys",
+        bin: "typed-keys",
         name: "typed_keys",
         entry: None,
     },
@@ -146,10 +155,10 @@ fn carried_programs() -> impl Iterator<Item = &'static Program> {
     PROGRAMS.iter().chain([&loader::SERVICE])
 }
 
-/// Every program that a build links: those the kernel carries, then the one that the Loader Service starts
+/// Every program that the build in `target` links: those the kernel carries, then the one that its Loader Service starts
 /// from a file ([`loader`]).
-fn every_program() -> impl Iterator<Item = &'static Program> {
-    carried_programs().chain([&loader::FILE_PROGRAM])
+fn every_program(target: Option<&Path>) -> impl Iterator<Item = &'static Program> {
+    carried_programs().chain([loader::on_the_medium(target)])
 }
 
 /// The package of each ring-3 image the kernel carries: `system.core`, then each program.
@@ -157,8 +166,53 @@ pub(crate) fn carried_packages() -> impl Iterator<Item = &'static str> {
     core::iter::once(CORE_PACKAGE).chain(carried_programs().map(|program| program.package))
 }
 
-/// The package of the one program that a build links and no kernel carries: the one on the boot medium.
-pub(crate) const MEDIUM_PACKAGE: &str = loader::FILE_PROGRAM.package;
+/// The packages of the two programs that a build links and no kernel carries: the one on the medium of our own boots, and
+/// the one on the package's. The twin is in neither list: only its own package's build links it ([`Medium::Twin`]).
+pub(crate) const MEDIUM_PACKAGES: [&str; 2] =
+    [loader::FILE_PROGRAM.package, loader::TYPING_PROGRAM.package];
+/// The same two by the names that their files have in a build ([`CarriedFile::program`]).
+pub(crate) const MEDIUM_PROGRAMS: [&str; 2] =
+    [loader::FILE_PROGRAM.name, loader::TYPING_PROGRAM.name];
+
+/// A boot medium, by whose kernel starts from it. A Loader Service knows one program, and each target folder has a pair
+/// of its own ([`loader`]). So a medium takes its program from the folder that its kernel was built into: `file-program`
+/// on ours, and the program that a person types into on the package's (TASKS item 444).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Medium {
+    /// Every medium of our own boots.
+    Ours,
+    /// The package's, and that of the boots of the package's kernel and of the one whose record stays open.
+    Package,
+    /// That of the package around the typing program's twin, for our typing tests alone. Its kernel is the package's, but
+    /// for the program that its Loader Service knows.
+    Twin,
+}
+
+impl Medium {
+    /// The medium for a kernel that was built into `target`. Two folders go with [`Self::Package`]: the one of the
+    /// package's kernel, and the one of the kernel whose record stays open, which is the same but for that. One goes with
+    /// [`Self::Twin`]. Every other one goes with [`Self::Ours`], also one that nobody thought of. A kernel refuses another
+    /// program than its own.
+    pub(crate) fn of(target: Option<&Path>) -> Self {
+        let is = |folder: PathBuf| target == Some(folder.as_path());
+        if is(crate::alpha::target()) || is(crate::open_record::target()) {
+            Self::Package
+        } else if is(crate::alpha::twin_target()) {
+            Self::Twin
+        } else {
+            Self::Ours
+        }
+    }
+
+    /// The folder that its program comes from, or none for Cargo's own.
+    pub(crate) fn target(self) -> Option<PathBuf> {
+        match self {
+            Self::Ours => None,
+            Self::Package => Some(crate::alpha::target()),
+            Self::Twin => Some(crate::alpha::twin_target()),
+        }
+    }
+}
 
 /// `target`, or Cargo's own target directory.
 fn base_dir(target: Option<&Path>) -> PathBuf {
@@ -342,10 +396,10 @@ pub(crate) fn program_images(target: Option<&Path>) -> Vec<(&'static str, &'stat
         .collect()
 }
 
-/// The same of the program on the boot medium. No kernel carries it, but like the others it may hold no
-/// `syscall` of its own, and it is described beside them for the gate that looks for one.
+/// The same of the program on the boot medium that goes with that build ([`Medium::of`]). No kernel carries it, but like
+/// the others it may hold no `syscall` of its own, and it is described beside them for the gate that looks for one.
 pub(crate) fn medium_image(target: Option<&Path>) -> (&'static str, &'static str, PathBuf) {
-    let program = &loader::FILE_PROGRAM;
+    let program = loader::on_the_medium(target);
     (program.package, program.name, linked(target, program))
 }
 
@@ -400,14 +454,40 @@ fn intuence_core(generated: &Generated, target: Option<&Path>) -> Result {
 pub(crate) fn programs(target: Option<&Path>) -> Result<PathBuf> {
     let generated = generate(target)?;
     intuence_core(&generated, target)?;
-    // Each program is linked against `system.core`: the library is one more input of its link,
-    // given to the compiler of that package alone (`cargo rustc` passes what follows `--` to
-    // it), with the program's own entry where it has one.
+    let every: Vec<&Program> = every_program(target).collect();
+    link_programs(&every, &generated, target)?;
+    let out = carried_dir(target);
+    // The medium's program too: the gate on `syscall` reads its description, and no kernel does.
+    for program in PROGRAMS.iter().chain([loader::on_the_medium(target)]) {
+        let elf = linked(target, program);
+        describe_program(&elf, program.name, &generated.exports(), &out)?;
+    }
+    loader::build(target, &generated.exports(), &out)?;
+    Ok(out)
+}
+
+/// The two files of the program that `medium` has, linked and packed in `target`, whatever medium that folder goes with:
+/// what the linker wrote, and its image before it is signed. The gate on reproducible builds asks for them behind
+/// [`programs`]. Its two folders aren't the package's, so their Loader Service knows the program of our own boots, and the
+/// one that a person types into would be in neither (TASKS item 444).
+pub(crate) fn medium_files_in(target: &Path, medium: Medium) -> Result<Vec<CarriedFile>> {
+    let target = Some(target);
+    let generated = generate(target)?;
+    intuence_core(&generated, target)?;
+    link_programs(&[loader::program_of(medium)], &generated, target)?;
+    loader::files_of(medium, target, &generated.exports())
+}
+
+/// Links `programs`, each against `system.core`, which `target` has already.
+fn link_programs(programs: &[&Program], generated: &Generated, target: Option<&Path>) -> Result {
+    // The library is one more input of each link, given to the compiler of that binary alone (`cargo rustc` passes
+    // what follows `--` to it), with the program's own entry where it has one.
     let mut builds = Vec::new();
-    for program in every_program() {
-        let mut build = userspace("rustc", &generated, target)?;
+    for program in programs {
+        let mut build = userspace("rustc", generated, target)?;
         build
-            .args(["--release", "--package", program.package, "--", "-C"])
+            .args(["--release", "--package", program.package])
+            .args(["--bin", program.bin, "--", "-C"])
             .arg(format!("link-arg={CORE_LINK}"));
         if let Some(entry) = program.entry {
             build.arg("-C").arg(format!("link-arg=--entry={entry}"));
@@ -416,7 +496,8 @@ pub(crate) fn programs(target: Option<&Path>) -> Result<PathBuf> {
     }
     // Each is an ELF the kernel takes a segment of with its header in it, so each must have
     // been linked with the linker's fixed line: one from before it is linked again.
-    let linked_files: Vec<crate::image_inputs::Linked> = every_program()
+    let linked_files: Vec<crate::image_inputs::Linked> = programs
+        .iter()
         .map(|p| crate::image_inputs::Linked {
             path: linked(target, p),
             package: p.package,
@@ -425,7 +506,7 @@ pub(crate) fn programs(target: Option<&Path>) -> Result<PathBuf> {
     crate::image_inputs::build_with_the_fixed_line(&linked_files, || {
         builds.iter_mut().try_for_each(run_step)
     })?;
-    for program in every_program() {
+    for program in programs {
         let elf = linked(target, program);
         if !elf.is_file() {
             return Err(format!(
@@ -434,21 +515,22 @@ pub(crate) fn programs(target: Option<&Path>) -> Result<PathBuf> {
             ));
         }
     }
-    let out = carried_dir(target);
-    // The medium's program too: the gate on `syscall` reads its description, and no kernel does.
-    for program in PROGRAMS.iter().chain([&loader::FILE_PROGRAM]) {
-        let elf = linked(target, program);
-        describe_program(&elf, program.name, &generated.exports(), &out)?;
-    }
-    loader::build(target, &generated.exports(), &out)?;
-    Ok(out)
+    Ok(())
 }
 
-/// The image of the program that the boot medium has, with no signature yet: the one that this build's
-/// Loader Service knows, as the build wrote it.
-pub(crate) fn file_image() -> Result<Vec<u8>> {
-    programs(None)?;
-    read_file(&loader::image_path(None))
+/// The image of the program that `medium` has, with no signature yet: the one that the Loader Service of its build
+/// knows, as that build wrote it.
+pub(crate) fn file_image(medium: Medium) -> Result<Vec<u8>> {
+    let target = medium.target();
+    programs(target.as_deref())?;
+    read_file(&loader::image_path(target.as_deref()))
+}
+
+/// What the linked program of `medium` gives now when it is packed once more, whatever file the build wrote.
+/// [`file_image`] linked it.
+pub(crate) fn file_image_again(medium: Medium) -> Result<Vec<u8>> {
+    let target = medium.target();
+    loader::again(target.as_deref(), &exports(target.as_deref()))
 }
 
 /// Holds a finished kernel image to what the build in `target` made: it has one block for what the Loader
@@ -458,10 +540,11 @@ pub(crate) fn check_kernel(target: Option<&Path>, what: &str, kernel: &[u8]) -> 
     loader::check_kernel(target, &exports(target), what, kernel)
 }
 
-/// What the medium's program has mapped once the Loader Service has made it ready, in the kernel's words, by
+/// What the program of `medium` has mapped once the Loader Service has made it ready, in the kernel's words, by
 /// the service's own plan. [`file_image`] made the program.
-pub(crate) fn file_mapped() -> Result<String> {
-    loader::mapped(None, &exports(None))
+pub(crate) fn file_mapped(medium: Medium) -> Result<String> {
+    let target = medium.target();
+    loader::mapped(target.as_deref(), &exports(target.as_deref()))
 }
 
 /// The image of another good program, with no signature yet, which this build's Loader Service doesn't know.
@@ -595,7 +678,7 @@ fn linked(target: Option<&Path>, program: &Program) -> PathBuf {
     base_dir(target)
         .join(USERSPACE_TARGET)
         .join("release")
-        .join(program.package)
+        .join(program.bin)
 }
 
 /// What a file of a carried program is.
@@ -803,7 +886,7 @@ mod tests {
             Path::new("/somewhere/else/xtask/ring3")
         );
         assert_eq!(ring3_dir(None), target_dir().join("xtask").join("ring3"));
-        for program in every_program() {
+        for program in every_program(Some(target)) {
             assert_eq!(
                 linked(Some(target), program),
                 target
@@ -815,22 +898,30 @@ mod tests {
     }
 
     /// The kernel carries the Loader Service and never the program that the service starts, which reaches it
-    /// as a file alone. The two by name, in each list that a gate reads.
+    /// as a file alone. The two by name, in each list that a gate reads: for our own media, and for the package's, whose
+    /// program is another one (TASKS item 444).
     #[test]
     fn the_kernel_carries_the_loader_service_and_not_the_mediums_program() {
-        let (service, medium) = ("intuence-loader-service", "file-program");
-        assert_eq!(MEDIUM_PACKAGE, medium);
-        assert_eq!(medium_image(None).0, medium);
-        let packages: Vec<&str> = carried_packages().collect();
-        let images: Vec<&str> = program_images(None).iter().map(|&(p, ..)| p).collect();
-        for carried in [&packages, &images] {
-            assert!(carried.contains(&service), "{carried:?}");
-            assert!(!carried.contains(&medium), "{carried:?}");
-        }
-        // A build links both, once.
-        for package in [service, medium] {
-            let linked = every_program().filter(|program| program.package == package);
-            assert_eq!(linked.count(), 1, "{package}");
+        let service = "intuence-loader-service";
+        assert_eq!(MEDIUM_PACKAGES, ["file-program", "typing-program"]);
+        let package = crate::alpha::target();
+        for (target, medium, other) in [
+            (None, "file-program", "typing-program"),
+            (Some(package.as_path()), "typing-program", "file-program"),
+        ] {
+            assert_eq!(medium_image(target).0, medium);
+            let packages: Vec<&str> = carried_packages().collect();
+            let images: Vec<&str> = program_images(target).iter().map(|&(p, ..)| p).collect();
+            for carried in [&packages, &images] {
+                assert!(carried.contains(&service), "{carried:?}");
+                assert!(!carried.contains(&medium), "{carried:?}");
+                assert!(!carried.contains(&other), "{carried:?}");
+            }
+            // A build links the service and its own medium's program, each once, and never the other medium's.
+            for (package, times) in [(service, 1), (medium, 1), (other, 0)] {
+                let linked = every_program(target).filter(|program| program.package == package);
+                assert_eq!(linked.count(), times, "{package}");
+            }
         }
     }
 }

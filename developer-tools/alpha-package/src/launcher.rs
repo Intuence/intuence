@@ -188,6 +188,25 @@ impl Stops {
     }
 }
 
+/// What the record says of the program that a person types into, behind the checks' last line (TASKS item 444). The start
+/// files say rows of their own for it, and never a part of these lines.
+#[derive(Clone, Copy, Debug)]
+pub struct Program {
+    /// How each line about it begins. The texts below stand behind that, each up to its line's end, but for
+    /// [`Program::by_a_fault`].
+    pub begins: &'static str,
+    /// It was started. The next line is about its end.
+    pub started: &'static str,
+    /// It was not started, though it should have been.
+    pub did_not_start: &'static str,
+    /// How the line goes on in which an error ended it: the kind of the error follows, whichever it is.
+    pub by_a_fault: &'static str,
+    /// Its memory could not be shown to be free again. This one and the next stand behind the line about its end.
+    pub not_accounted_for: &'static str,
+    /// Its memory could not be counted in time.
+    pub not_in_time: &'static str,
+}
+
 /// What the system calls itself, says of itself and prints, for the scripts and the text.
 #[derive(Clone, Debug)]
 pub struct Texts {
@@ -212,7 +231,8 @@ pub struct Texts {
     pub parts: String,
     /// How the line of the record begins that says what its checks came to, and names those that failed.
     pub verdict: String,
-    /// The last line of the record of a start that finished.
+    /// The record's last line about the checks, of a start that finished. Behind it stand the lines about the program that
+    /// a person types into ([`Texts::program`]), and those of a stop.
     pub last_line: String,
     /// What the record says of a timer whose interrupts came late, which a slow or busy computer does.
     pub late: String,
@@ -249,6 +269,10 @@ pub struct Texts {
     pub report: String,
     /// What is said under the keyboard's check where the result asks for a new start, a row each.
     pub again_text: Vec<String>,
+    /// What the record says of the program that a person types into (TASKS item 444).
+    pub program: Program,
+    /// How each line begins in which the system's console says that lines of the record were lost (TASKS item 444).
+    pub lost: &'static [&'static str],
     /// The lines after which neither the system nor its loader goes on (TASKS item 338).
     pub stops: Stops,
 }
@@ -334,6 +358,17 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@REPORT@", texts.report.clone()),
         ("@AGAIN_SAY@", say(&again_rows)),
         ("@CMD_AGAIN@", batch_echo(&again_rows)),
+        ("@PROGRAM@", texts.program.begins.into()),
+        ("@STARTED@", texts.program.started.into()),
+        ("@DID_NOT_START@", texts.program.did_not_start.into()),
+        ("@BY_A_FAULT@", texts.program.by_a_fault.into()),
+        (
+            "@NOT_ACCOUNTED_FOR@",
+            texts.program.not_accounted_for.into(),
+        ),
+        ("@NOT_IN_TIME@", texts.program.not_in_time.into()),
+        ("@LOST@", words(texts.lost)),
+        ("@CMD_LOST@", findstr_words(texts.lost)),
         ("@STOP_LINES@", grep_words(&texts.stops.all())),
         ("@CMD_STOP_LINES@", findstr_words(&texts.stops.all())),
         ("@UNUSABLE@", words(texts.stops.unusable)),
@@ -652,6 +687,24 @@ pub(crate) const EXAMPLE_STOPS: Stops = Stops {
     loader_prefix: "intuence-boot: ",
 };
 
+/// The kernel's own words for the program that a person types into, for the tests too (TASKS item 444).
+#[cfg(test)]
+pub(crate) const EXAMPLE_PROGRAM: Program = Program {
+    begins: "intuence-kernel: alpha: typing program: ",
+    started: "started",
+    did_not_start: "did not start",
+    by_a_fault: "ended by a fault: ",
+    not_accounted_for: "its memory could not be fully accounted for",
+    not_in_time: "its memory could not be counted in time",
+};
+
+/// Its console's two notices that lines of the record were lost.
+#[cfg(test)]
+pub(crate) const EXAMPLE_LOST: &[&str] = &[
+    "intuence-kernel: console: some lines were lost here",
+    "intuence-kernel: console: the loader's UART stopped taking bytes",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -682,6 +735,8 @@ mod tests {
             again: "Start again.".into(),
             report: "Report it.".into(),
             again_text: vec!["If it's you, start again,".into(), "and press none.".into()],
+            program: EXAMPLE_PROGRAM,
+            lost: EXAMPLE_LOST,
             stops: EXAMPLE_STOPS,
         }
     }
@@ -799,6 +854,11 @@ mod tests {
                 "A development snapshot, not for publication",
                 43,
             ),
+            (
+                contents::Label::TypingTests,
+                "A test build for our own typing tests. It is not for anybody else.",
+                66,
+            ),
         ] {
             texts.label = label;
             let files = write(&texts);
@@ -907,7 +967,9 @@ set -- "$@" \
     -drive if=none,id=boot,format=raw,readonly=on,file=fat:boot \
     -device virtio-blk-pci,drive=boot,disable-legacy=on,bootindex=0 \
     -vga std \
-    -device virtio-tablet-pci,disable-legacy=on \
+    -device qemu-xhci,id=usb \
+    -device usb-tablet,bus=usb.0 \
+    -device i8042 \
     -display $display$pointer$size \
     -monitor none \
     -serial file:intuence-log.txt
@@ -944,7 +1006,9 @@ set machine=^
  -drive if=none,id=boot,format=raw,readonly=on,file=fat:boot ^
  -device virtio-blk-pci,drive=boot,disable-legacy=on,bootindex=0 ^
  -vga std ^
- -device virtio-tablet-pci,disable-legacy=on
+ -device qemu-xhci,id=usb ^
+ -device usb-tablet,bus=usb.0 ^
+ -device i8042
 
 "#;
         assert!(script.contains(expected), "{script}");
@@ -954,6 +1018,13 @@ set machine=^
             assert!(!word.contains(['%', '^', '!']), "{word}");
             assert!(word.matches('"').count().is_multiple_of(2), "{word}");
         }
+    }
+
+    /// Whether `line` has the program `name` by its name alone, without the folder that it has to have: as a word of its
+    /// own, with a space behind it. "typing" has no `ping` in it (TASKS item 444).
+    fn by_its_name_alone(line: &str, name: &str) -> bool {
+        line.match_indices(&format!("{name} "))
+            .any(|(at, _)| !line[..at].ends_with(|c: char| c.is_ascii_alphanumeric()))
     }
 
     /// No host of these tests has `cmd.exe`, so this reads what CI's Windows job runs.
@@ -979,7 +1050,7 @@ set machine=^
                 for (at, _) in line.match_indices(&format!("{name}.exe")) {
                     assert!(line[..at].ends_with(r"%system%\"), "{line}");
                 }
-                assert!(!line.contains(&format!("{name} ")), "{line}");
+                assert!(!by_its_name_alone(line, name), "{line}");
             }
             // `cmd.exe` reads a command of `for` twice and counts its quotation marks each time. Both
             // counts agree only if the outer two have a caret.
@@ -1006,6 +1077,17 @@ set machine=^
         // none: it is an empty line.
         let depth = lines.iter().filter(|line| line.ends_with(" (")).count();
         assert_eq!(depth, 1, "one block, around the start");
+        // The control of the search for a program by its name alone: each way to start one so, and a row that has none.
+        for (line, found) in [
+            ("ping -n 2 127.0.0.1", true),
+            ("(ping -n 2 127.0.0.1)", true),
+            ("if defined a ping -n 2 127.0.0.1", true),
+            ("\"%system%\"\\ping -n 2 127.0.0.1", true),
+            ("%system%ping -n 2 127.0.0.1", true),
+            ("echo   The typing program had not started yet.", false),
+        ] {
+            assert_eq!(by_its_name_alone(line, "ping"), found, "{line}");
+        }
     }
 
     /// `start.cmd` has no way to fill a screen, and says so in one sentence before it looks at anything: alone, and with
@@ -1055,7 +1137,8 @@ goto stopped
             "if defined parts set \"parts=!parts:~11!\"\ncall :printable parts 8191\nif defined parts echo(  Did not work, or was not tested: !parts!\n",
             "if not defined result goto told\nif \"!result:*as expected.=!\"==\"\" goto late\nif not \"!result:~12!\"==\"All passed.\" goto told\n:late\n",
             "/l /c:\"came late\" intuence-log.txt >nul 2>nul || goto good\necho   Your computer ",
-            "\n:good\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\necho The full record is in ",
+            "\n:good\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\n",
+            "\necho The full record is in ",
         ];
         let mut rest = windows.as_str();
         for part in order {
@@ -2644,7 +2727,9 @@ goto stopped
 
     /// TASKS item 428: which endings of `start.cmd` give 0. The status is 1 from a start's beginning on. It becomes 0 at one
     /// place, behind the question whether the result is one of the two good ones, and 130 at one, after Ctrl+C without a
-    /// result. So a window that is gone, a result that asks for a report and one that nobody knows here all give 1.
+    /// result. So a window that is gone, a result that asks for a report and one that nobody knows here all give 1. Under a
+    /// good result, what became of the program that a person types into makes it 1 again at three places, each of which asks
+    /// for something (TASKS item 444).
     fn only_a_good_result_gives_0(script: &str) -> Result<(), String> {
         for piece in [
             "set \"status=0\"",
@@ -2653,12 +2738,20 @@ goto stopped
             "goto kept\n",
             "\nset \"alone=\"\nset \"status=1\"\nset \"interrupted=\"\nset \"after=\"\n",
             "\nif not defined result goto told\nif \"!result:*as expected.=!\"==\"\" goto late\nif not \"!result:~12!\"==\"All passed.\" goto told\n:late\n",
-            "\n:good\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\necho The full record is in intuence-log.txt, in this folder.\nexit /b\n:early\n",
+            "\n:good\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\n",
             "\nif defined interrupted set \"status=130\"\n",
+            "\n:stopped\nset \"status=1\"\n",
+            "\n:report_it\nset \"status=1\"\necho Please keep intuence-log.txt, in this folder, and report it.\n",
+            "\n:busy_computer\nset \"status=1\"\n",
+            "\n:begin_again\nset \"status=1\"\n",
         ] {
             once(script, piece)?;
         }
-        Ok(())
+        // The one at a start's beginning, the one of a start that did not come to its machine, and the three.
+        match script.matches("set \"status=1\"").count() {
+            5 => Ok(()),
+            other => Err(format!("the status becomes 1 at {other} places")),
+        }
     }
 
     #[test]
@@ -2693,6 +2786,17 @@ goto stopped
                     planted(
                         "\n:kept\n",
                         "\n:kept\nif defined interrupted set \"status=130\"\n",
+                    ),
+                ),
+                (
+                    "0 although a report is asked for",
+                    planted("\n:report_it\nset \"status=1\"\n", "\n:report_it\n"),
+                ),
+                (
+                    "1 for a program that was still running",
+                    planted(
+                        "\nif \"%became%\"==\"running\" set \"asks=running\"\n",
+                        "\nif \"%became%\"==\"running\" set \"asks=running\" & set \"status=1\"\n",
                     ),
                 ),
             ],
@@ -2772,24 +2876,38 @@ goto stopped
     }
 
     /// TASKS item 428, the check that the HCI Architect asked for most: "nothing is wrong" never stands where the record
-    /// says why the system stopped. `start.cmd` says it at one place, once every question for a reason has gone its own
-    /// way. A line after which the system does not go on, behind its checks' last line, has rows of its own, without the
-    /// result. And after Ctrl+C a record with nothing in it is said to be so.
+    /// says why the system stopped. For a start without a result `start.cmd` says it at one place, once every question for a
+    /// reason has gone its own way. Under a result it says it at two, for the program that a person types into, and at each
+    /// only where that result asks for nothing itself (TASKS item 444). A line after which the system does not go on, behind
+    /// its checks' last line, has rows of its own, without the result. And after Ctrl+C a record with nothing in it is said
+    /// to be so.
     fn nothing_is_wrong_only_without_a_reason(script: &str) -> Result<(), String> {
         let stops = texts().stops.all();
         let after = format!(
-            "\n:finished\n\"%system%\\findstr.exe\" /l /c:\"kernel: the end\" intuence-log.txt >nul 2>nul || goto early\n\"%system%\\findstr.exe\" /l {} intuence-log.txt >nul 2>nul && set \"after=yes\"\nif defined after goto early\n",
+            "\n:finished\n\"%system%\\findstr.exe\" /l /c:\"kernel: the end\" intuence-log.txt >nul 2>nul || goto early\n\"%system%\\findstr.exe\" /l {} intuence-log.txt >nul 2>nul && set \"after=yes\"\nset \"at=\"\n",
             findstr_words(&stops)
         );
         if !code_of(script).contains(&after) {
             return Err("a stop after the checks' last line is not asked for".into());
         }
+        // Before anything of the result is read.
+        once(
+            segment(script, "\n:finished\n", "\nset \"result=\"\n")?,
+            "\nif defined after goto early\n",
+        )?;
         for piece in [
-            "nothing is wrong",
+            "\necho If you closed it to leave, nothing is wrong.\n",
+            "\nif not \"%status%\"==\"0\" exit /b\necho If you closed the window or pressed Ctrl+C to leave, nothing is wrong.\n",
+            "\nif not \"%status%\"==\"0\" goto where_it_is\nif \"%asks%\"==\"busy\" goto busy_computer\nif \"%asks%\"==\"begin\" goto begin_again\n",
+            "\n:begin_again\nset \"status=1\"\necho If you left at that moment, nothing is wrong.\n",
+            "goto begin_again\n",
             "and then it stopped by itself",
             "goto stopped_after\n",
         ] {
             once(script, piece)?;
+        }
+        if script.matches("nothing is wrong").count() != 3 {
+            return Err("\"nothing is wrong\" is not at its three places alone".into());
         }
         let early = once(script, "\n:early\n")?;
         let gone = once(script, "\nif \"%window%\"==\"yes\" goto window_closed\n")?;
@@ -2820,7 +2938,7 @@ goto stopped
             "\n:stopped_early\nif \"%size%\"==\"0\" echo It had not finished, and had written no record yet.\nif not \"%size%\"==\"0\" echo It had not finished. Its record, intuence-log.txt, says how far it came.\nexit /b\n",
             "\n:window_closed\necho(\necho There is no result, because the window closed before it came.\necho If you closed it to leave, nothing is wrong.\nif defined changed goto changed_rows\nif \"%size%\"==\"0\" goto closed_unrecorded\necho Did it close by itself, had no new dot come for 2 minutes, or had its page\necho given way to small technical lines? Then please keep intuence-log.txt, which\necho says how far it came, and try again: each start is a new one.\necho If that happens again, please report it. START-HERE.txt says how.\nexit /b\n",
             "\n:closed_unrecorded\nif defined changed goto changed_rows\necho It had written no record yet. If it closed by itself, or had shown nothing\necho for 2 minutes, please start it again: each start is a new one.\necho If that happens again, please report it. START-HERE.txt says how.\nexit /b\n",
-            "\n:stopped_after\necho(\necho The System finished its checks, and then it stopped by itself.\necho That is a fault, even if every check passed.\necho What it said last is at the end of its record, intuence-log.txt.\nif defined changed goto changed_rows\necho Please keep that file and report it. START-HERE.txt says how.\nexit /b\n",
+            "\n:stopped_after\necho(\necho The System finished its checks, and then it stopped by itself.\necho That is a fault, even if every check passed.\necho What it said last is at the end of its record, intuence-log.txt.\nif defined gaps echo   The end of the record is missing some lines.\nif defined changed goto changed_rows\necho Please keep that file and report it. START-HERE.txt says how.\nexit /b\n",
         ] {
             once(script, rows)?;
         }
@@ -2845,6 +2963,21 @@ goto stopped
                     ),
                 ),
                 (
+                    "the calm row under a result that asks for a report",
+                    planted("\nif not \"%status%\"==\"0\" exit /b\n", "\n"),
+                ),
+                (
+                    "a new start asked for under such a result",
+                    planted("\nif not \"%status%\"==\"0\" goto where_it_is\n", "\n"),
+                ),
+                (
+                    "a stop that hides that lines are missing",
+                    planted(
+                        "\nif defined gaps echo   The end of the record is missing some lines.\n",
+                        "\n",
+                    ),
+                ),
+                (
                     "a result although the system stopped after it",
                     planted("if defined after goto early\n", ""),
                 ),
@@ -2857,6 +2990,302 @@ goto stopped
                     planted(
                         "\nif not \"%size%\"==\"0\" echo It had not finished. Its",
                         "\necho It had not finished. Its",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// Every row on what became of the program that a person types into, on lines that the record lacks, on where the window
+    /// can be, and on keys that come too early, in the HCI Architect's words (TASKS item 444). Both start files have each,
+    /// letter for letter. The two rows for whoever left while the program ran are apart, in [`LEFT_ROWS`].
+    const TYPING_ROWS: [&str; 25] = [
+        "If you do not see it, it may be behind other windows or on another desktop.",
+        "  The typing program FAILED: it did not start.",
+        "  The typing program FAILED: an error ended it.",
+        "  The typing program was still running when the window closed.",
+        "  The typing program had not started yet.",
+        "  The system could not show that the typing program's memory was free again.",
+        "  The typing program's memory could not be counted in time.",
+        "  The end of the record is missing some lines.",
+        "That is the simulated computer's memory, and not yours.",
+        "One of them may have said that the typing program failed.",
+        "The full record is in intuence-log.txt, in this folder.",
+        "The record is in intuence-log.txt, in this folder.",
+        "Some of its lines were lost, but the result above is still right.",
+        "Some of its lines were lost.",
+        "Please keep intuence-log.txt, in this folder, and report it.",
+        "Your computer may only have been busy. Please close other programs and start",
+        "it again: each start is a new one.",
+        "If you left at that moment, nothing is wrong.",
+        "Please start it again: each start is a new one.",
+        "If this happens twice, please keep intuence-log.txt and report it.",
+        "START-HERE.txt says how.",
+        "It is running in its own window. To leave, close that window.",
+        "What it said last is at the end of its record, intuence-log.txt.",
+        "Press no key in it until the typing program comes.",
+        "If a blue list of boot devices comes, press Esc once, and the start goes on.",
+    ];
+
+    /// The two rows for whoever left while the program ran: `start.sh`'s, and then `start.cmd`'s. `start.sh` knows of
+    /// Control+C and does not say them then. `start.cmd` cannot tell it from a window that was closed, so its rows name both.
+    const LEFT_ROWS: [[&str; 2]; 2] = [
+        [
+            "If you closed the window to leave, nothing is wrong. If it closed by itself,",
+            "or the program had stopped answering, please report it.",
+        ],
+        [
+            "If you closed the window or pressed Ctrl+C to leave, nothing is wrong.",
+            "If it closed by itself, or the program had stopped answering, please report it.",
+        ],
+    ];
+
+    #[test]
+    fn both_start_files_have_the_same_rows_on_the_typing_program() {
+        let script = text("start.sh");
+        let batch = windows();
+        for row in TYPING_ROWS {
+            assert!(row.len() <= 79, "{row}");
+            assert!(script.contains(&format!("\"{row}\"")), "start.sh: {row}");
+            assert!(batch.contains(&format!("echo {row}\n")), "start.cmd: {row}");
+        }
+        // The two that differ: each file has its own, and not the other's. Whole rows, since one is a part of another.
+        let [for_sh, for_cmd] = LEFT_ROWS;
+        for row in for_sh.into_iter().chain(for_cmd) {
+            assert!(row.len() <= 79, "{row}");
+            let in_sh = script.contains(&format!("\"{row}\""));
+            assert_eq!(in_sh, for_sh.contains(&row), "start.sh: {row}");
+            let in_cmd = batch.contains(&format!("echo {row}\n"));
+            assert_eq!(in_cmd, for_cmd.contains(&row), "start.cmd: {row}");
+        }
+        // And `start.cmd` says nothing else there.
+        let rows = segment(&batch, "\n:kept\n", "\n:early\n").unwrap();
+        let mut said = 0;
+        for line in code_of(rows).lines() {
+            let Some((_, row)) = line.split_once("echo ") else {
+                continue;
+            };
+            let known = TYPING_ROWS.contains(&row) || for_cmd.contains(&row);
+            assert!(known, "{line}");
+            said += 1;
+        }
+        assert_eq!(said, 25);
+        // The window's other three rows stand right under its first one, in this order, and only there.
+        let four = [21, 0, 23, 24].map(|row| TYPING_ROWS[row]);
+        let together = format!("\necho {}\n", four.join("\necho "));
+        assert_eq!(batch.matches(&together).count(), 1);
+        for row in four {
+            assert_eq!(batch.matches(row).count(), 1, "{row}");
+        }
+        // The rows behind them name keys too, and each says when: the size can wait, and a pointer that is caught can't.
+        let size = [
+            "To make it larger or smaller, wait for the typing program. Then press Ctrl, Alt",
+            "and the plus or the minus key together.",
+        ];
+        for row in size {
+            assert!(row.len() <= 79, "{row}");
+            assert!(script.contains(&format!("\"{row}\"")), "start.sh: {row}");
+            let of_gtk = format!("\nif \"%display%\"==\"gtk\" echo {row}\n");
+            assert!(batch.contains(&of_gtk), "start.cmd: {row}");
+        }
+        let pointer = "If not, press Ctrl, Alt and G together, at any time.";
+        assert!(batch.contains(&format!("\necho {pointer}\n")));
+        assert!(script.contains(&format!(
+            "\"{}\"",
+            pointer.replace("Ctrl, Alt and G", "$keys")
+        )));
+        // The page for testers says the last two in the same words, broken where its lines end.
+        let page = include_str!("START-HERE.txt");
+        let page = page.split_whitespace().collect::<Vec<_>>().join(" ");
+        for row in [TYPING_ROWS[23], TYPING_ROWS[24]] {
+            let words = row.trim_end_matches('.');
+            assert_eq!(page.matches(words).count(), 1, "START-HERE.txt: {row}");
+        }
+    }
+
+    /// TASKS item 444, `start.cmd`'s side (ADR-0021's Amendment 2, P5): what became of the program that a person types into,
+    /// and which lines the record lacks. It is asked for by the numbers of the record's lines alone, from behind the checks'
+    /// last one, and only in a start with a window. No text of the record's is kept, so none can reach a row (SF-48). That
+    /// a real `cmd.exe` says what it has to is for `cargo xtask package-test` on Windows, by made-up records.
+    fn the_typing_program_is_told_of_by_its_lines_numbers(script: &str) -> Result<(), String> {
+        let search = |flags: &str, texts: &str| {
+            format!("('^\"\"%system%\\findstr.exe\" {flags} {texts} intuence-log.txt^\"') do ")
+        };
+        let lost = findstr_words(EXAMPLE_LOST);
+        let lost = format!(
+            "\nset /a until=at >nul\nset \"lost=\"\nset \"gaps=\"\nfor /f \"delims=:\" %%a in {}if %%a lss %until% (set \"lost=yes\") else set \"gaps=yes\"\nif \"%window%\"==\"no\" set \"gaps=\"\nif defined after goto early\n",
+            search("/n /b /l", &lost)
+        );
+        once(&code_of(script), &lost)?;
+
+        let line = |rest: &str| format!("{}{rest}", EXAMPLE_PROGRAM.begins);
+        let on = |rest: &str| search("/n /b /l", &format!("/c:\"{}\"", line(rest)));
+        // One line of the record that has to be a certain one, and the whole of what is asked for.
+        let whole = |rest: &str, number: &str, then: &str| {
+            format!(
+                "for /f \"tokens=1* delims=:\" %%a in {}if \"%%a\"==\"%{number}%\" if \"%%b\"==\"{}\" set \"{then}\"\n",
+                on(rest),
+                line(rest)
+            )
+        };
+        let expected = [
+            ":kept\nset \"asks=\"\nif \"%window%\"==\"no\" goto where_it_is\nif not defined result goto ends_missing\nset \"reason=\"\nset \"about=\"\n".to_owned(),
+            format!(
+                "for /f \"delims=:\" %%a in {}if %%a lss %until% (set \"reason=yes\") else set \"about=yes\"\n",
+                on("")
+            ),
+            "set \"ending=\"\nset \"memory=\"\n".to_owned(),
+            format!(
+                "for /f \"tokens=1* delims=:\" %%a in {}if %%a gtr %until% if not \"%%b\"==\"{}\" if not defined ending (set /a ending=%%a >nul) else if not defined memory set /a memory=%%a >nul\n",
+                on(""),
+                line(EXAMPLE_PROGRAM.started)
+            ),
+            "set \"became=\"\n".to_owned(),
+            whole(EXAMPLE_PROGRAM.did_not_start, "ending", "became=did_not_start"),
+            format!(
+                "for /f \"delims=:\" %%a in {}if \"%%a\"==\"%ending%\" set \"became=by_a_fault\"\n",
+                on(EXAMPLE_PROGRAM.by_a_fault)
+            ),
+            "if defined about if not defined ending set \"became=running\"\nif not defined about if not defined reason if not defined gaps set \"became=not_yet\"\nset \"freed=\"\n".to_owned(),
+            whole(EXAMPLE_PROGRAM.not_accounted_for, "memory", "freed=memory"),
+            whole(EXAMPLE_PROGRAM.not_in_time, "memory", "freed=busy"),
+            r#"if "%became%"=="did_not_start" echo   The typing program FAILED: it did not start.
+if "%became%"=="did_not_start" set "asks=report"
+if "%became%"=="by_a_fault" echo   The typing program FAILED: an error ended it.
+if "%became%"=="by_a_fault" set "asks=report"
+if "%became%"=="running" echo   The typing program was still running when the window closed.
+if "%became%"=="running" set "asks=running"
+if "%became%"=="not_yet" echo   The typing program had not started yet.
+if "%became%"=="not_yet" set "asks=begin"
+if not defined freed goto ends_missing
+if "%freed%"=="memory" echo   The system could not show that the typing program's memory was free again.
+if "%freed%"=="busy" echo   The typing program's memory could not be counted in time.
+if defined asks (set "asks=report") else set "asks=%freed%"
+:ends_missing
+if not defined gaps goto what_it_asks
+echo   The end of the record is missing some lines.
+if "%asks%"=="running" set "asks="
+if not defined asks if "%status%"=="0" set "asks=gaps"
+if not "%asks%"=="gaps" set "asks=report"
+:what_it_asks
+if defined asks echo(
+if "%asks%"=="memory" echo That is the simulated computer's memory, and not yours.
+if "%asks%"=="gaps" echo One of them may have said that the typing program failed.
+for %%k in (report memory gaps) do if "%asks%"=="%%k" goto report_it
+if not "%status%"=="0" goto where_it_is
+if "%asks%"=="busy" goto busy_computer
+if "%asks%"=="begin" goto begin_again
+:where_it_is
+if defined lost goto some_lost
+echo The full record is in intuence-log.txt, in this folder.
+goto if_you_closed
+:some_lost
+echo The record is in intuence-log.txt, in this folder.
+if defined result echo Some of its lines were lost, but the result above is still right.
+if not defined result echo Some of its lines were lost.
+:if_you_closed
+"#
+            .to_owned(),
+        ]
+        .concat();
+        let rows = code_of(segment(script, ":kept\n", "\n:early\n")?);
+        if rows.starts_with(&expected) {
+            return Ok(());
+        }
+        let differs = rows
+            .lines()
+            .zip(expected.lines())
+            .find(|(is, must)| is != must);
+        Err(format!("the first line that is another: {differs:?}"))
+    }
+
+    /// The faults here are those of `start.sh`'s own turn, by the same numbers, as far as this file can have them. Each names
+    /// the record that shows it to a person, and that record is one of `cargo xtask package-test`'s on Windows.
+    #[test]
+    fn the_windows_file_tells_what_became_of_the_typing_program() {
+        let any = |from: &str, to: &str| windows().replace(from, to);
+        holds_and_catches(
+            the_typing_program_is_told_of_by_its_lines_numbers,
+            &[
+                (
+                    "1, the rows without a window: it did not start, with --headless",
+                    planted("\nif \"%window%\"==\"no\" goto where_it_is\n", "\n"),
+                ),
+                (
+                    "3, the reason before the last line not asked for: its check did not pass",
+                    planted(" if not defined reason", ""),
+                ),
+                (
+                    "4, its start taken for its end: started, an error, memory free",
+                    planted(
+                        " if not \"%%b\"==\"intuence-kernel: alpha: typing program: started\"",
+                        "",
+                    ),
+                ),
+                (
+                    "5, only some kinds an error: ended by a fault: something new",
+                    planted(
+                        "typing program: ended by a fault: \"",
+                        "typing program: ended by a fault: an error\"",
+                    ),
+                ),
+                (
+                    "6, each row its own block: an error, and memory not accounted for",
+                    planted(
+                        "if defined asks (set \"asks=report\") else set \"asks=%freed%\"",
+                        "set \"asks=%freed%\"",
+                    ),
+                ),
+                (
+                    "8, the rows without a result: no result, and it did not start",
+                    planted("\nif not defined result goto ends_missing\n", "\n"),
+                ),
+                (
+                    "10, the record always full: a notice before the last line",
+                    planted("\nif defined lost goto some_lost\n", "\n"),
+                ),
+                (
+                    "11, a missing result called right: the same, without a result",
+                    planted("\nif defined result echo Some of", "\necho Some of"),
+                ),
+                (
+                    "12, nobody looks behind the last line: the three good lines, then a notice",
+                    planted(" else set \"gaps=yes\"", ""),
+                ),
+                (
+                    "13, one of them, beside a row that asks: an error, then a notice",
+                    planted(
+                        "if not \"%asks%\"==\"gaps\" set \"asks=report\"",
+                        "set \"asks=gaps\"",
+                    ),
+                ),
+                (
+                    "14, not started yet, beside a notice: a notice alone",
+                    planted(" if not defined gaps set \"became=", " set \"became="),
+                ),
+                (
+                    "16, a notice anywhere in a line: a: before it",
+                    planted(
+                        " /n /b /l /i /c:\"intuence-kernel: console",
+                        " /n /l /i /c:\"intuence-kernel: console",
+                    ),
+                ),
+                (
+                    "17, the program's words anywhere in a line: a: before an error",
+                    any(
+                        " /n /b /l /c:\"intuence-kernel: alpha: typing",
+                        " /n /l /c:\"intuence-kernel: alpha: typing",
+                    ),
+                ),
+                (
+                    "20, a notice beside a stop without a window: a notice, a panic, --headless",
+                    planted("\nif \"%window%\"==\"no\" set \"gaps=\"\n", "\n"),
+                ),
+                (
+                    "23, the words of any line of the program's: an error's before the last line",
+                    planted(
+                        "if \"%%a\"==\"%ending%\" set \"became=by_a_fault\"",
+                        "set \"became=by_a_fault\"",
                     ),
                 ),
             ],

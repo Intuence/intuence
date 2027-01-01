@@ -10,6 +10,7 @@
 //!
 //! In all three a loose accent belongs to the letter before it.
 
+use core::cell::Cell;
 use core::ops::Range;
 
 use intuence_font::Font;
@@ -54,6 +55,8 @@ pub(crate) struct Toy {
     pub(crate) treats_all: bool,
     /// Every line that was drawn: its words, where, and how long it is.
     pub(crate) drawn: Vec<(String, Place, Length)>,
+    /// How many bytes of text all its calls together were asked to look at.
+    pub(crate) given: Cell<usize>,
     /// The engine with a font, behind [`Script::Font`].
     pub(crate) real: Option<Real>,
 }
@@ -163,6 +166,7 @@ impl Toy {
             script,
             treats_all: true,
             drawn: Vec::new(),
+            given: Cell::new(0),
             real,
         }
     }
@@ -173,6 +177,10 @@ impl Toy {
             real: Some(engine_of(font)),
             ..Self::new(Script::Font)
         }
+    }
+
+    fn count(&self, bytes: usize) {
+        self.given.set(self.given.get() + bytes);
     }
 
     fn letters(&self, words: &str, range: Range<usize>) -> Vec<Range<usize>> {
@@ -312,11 +320,12 @@ impl Engine for Toy {
         length: Length,
         each: &mut dyn FnMut(Line),
     ) {
+        let words = text.words();
+        self.count(words.len() - from);
         if let Some(real) = &mut self.real {
             let lines = real_lines(real, text, from, size, length);
             return lines.into_iter().for_each(each);
         }
-        let words = text.words();
         let mut start = from;
         let mut after_a_space = from;
         for letter in self.letters(words, from..words.len()) {
@@ -366,6 +375,7 @@ impl Engine for Toy {
     ) {
         assert_eq!(line.kind, kind_of(text), "laid out as other words");
         let words = text.words();
+        self.count(line.end - line.start);
         let shown = words[line.start..line.end].to_owned();
         self.drawn.push((shown, place, line.length));
         if let Some(real) = &mut self.real {
@@ -410,16 +420,17 @@ impl Engine for Toy {
     fn find(&mut self, text: Text<'_>, size: Length, lines: &[Line], position: Position) -> Caret {
         let alike = lines.iter().all(|line| line.kind == kind_of(text));
         assert!(alike, "laid out as other words");
-        if let Some(real) = &mut self.real {
-            let lines: Vec<_> = lines.iter().map(|line| line.real).collect();
-            return real.find(text, size, &lines, position);
-        }
         let after = lines.partition_point(|line| line.start <= position.at);
         let mut line = after.saturating_sub(1);
         if position.side == Side::Before && line > 0 && lines[line].start == position.at {
             line -= 1;
         }
         let start = lines[line].start;
+        self.count(position.at - start);
+        if let Some(real) = &mut self.real {
+            let lines: Vec<_> = lines.iter().map(|line| line.real).collect();
+            return real.find(text, size, &lines, position);
+        }
         Caret {
             line,
             along: self.length_of(text.words(), start..position.at, size),
@@ -427,20 +438,23 @@ impl Engine for Toy {
     }
 
     fn letter_start(&self, text: Text<'_>, at: usize) -> usize {
+        let words = text.words();
+        self.count(words.len());
         if let Some(real) = &self.real {
             return real.letter_start(text, at);
         }
-        let words = text.words();
         let letters = self.letters(words, 0..words.len());
         let holds_it = letters.iter().find(|letter| letter.contains(&at));
         holds_it.map_or(words.len(), |letter| letter.start)
     }
 
     fn before(&self, text: Text<'_>, at: usize) -> usize {
+        let words = text.words();
+        self.count(words.len());
         if let Some(real) = &self.real {
             return real.before(text, at);
         }
-        let letters = self.letters(text.words(), 0..text.words().len());
+        let letters = self.letters(words, 0..words.len());
         let before = letters.iter().rfind(|letter| letter.start < at);
         before.map_or(0, |letter| letter.start)
     }

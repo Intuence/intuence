@@ -29,6 +29,20 @@ const FIRST_FIXED: usize = 18;
 const TITLE: &str = "  Intuence Operating System, ";
 /// What stands in the screens' page before the version of the alpha that its blocks show.
 const ALPHA_VERSION: &str = "which reads the version: `";
+/// Alpha 2 (TASKS item 425): its version, how the blocks' own first row begins, and how Alpha 2's
+/// does. It is the blocks' row with that number and no other change, and the screens' page's table
+/// must say the same ([`table_rows`]). No alpha after it has a row here, so somebody has to give it
+/// one before its pages can pass.
+const ALPHA_2: [&str; 3] = [
+    "0.1.0-alpha.2",
+    "  Intuence Operating System, Alpha 1 ",
+    "  Intuence Operating System, Alpha 2 ",
+];
+/// How the first row of a build that is no alpha begins. Its version stands at its end.
+const NO_ALPHA: &str = "  Intuence Operating System, not an alpha ";
+/// How a row of the screens' page's table begins whose words are a whole row of a page: with the
+/// margin that each of those has.
+const TABLE_ROW: &str = "| `  ";
 /// Why no first row is right: the package is another alpha or a release, or it names no version.
 const NO_TITLE: &str = "the screens' page shows no first row for the package's version";
 /// The note that may stand beside a progress row.
@@ -87,6 +101,8 @@ pub struct Screens {
     alpha: String,
     /// The first row of a build that is no alpha, with the version that the page has there.
     other: String,
+    /// Alpha 2's first row, or none on a page of the time before, whose table doesn't have it.
+    alpha_2: Option<String>,
     first: Vec<String>,
     cases: [Vec<String>; 3],
     /// The whole page, for words a row may have where the blocks show other ones.
@@ -234,9 +250,43 @@ fn wrapped(rows: &[String]) -> usize {
     )
 }
 
+/// The first rows that the table of the screens' page `text` has, wherever they stand in it: the
+/// one of a build that is no alpha, and whether Alpha 2's is there. `alpha_2` is Alpha 2's as this
+/// tool makes it.
+///
+/// The first must be there once. Alpha 2's may be missing, since a page of the time before doesn't
+/// have it. Any other row with a page's margin is refused, so one changed letter in either of the
+/// two is told and never passed over.
+fn table_rows(text: &str, alpha_2: Option<&str>) -> Result<(String, bool)> {
+    let mut other = None;
+    let mut has_alpha_2 = false;
+    for line in text.lines().filter(|line| line.starts_with(TABLE_ROW)) {
+        let words = line.split('`').nth(1).unwrap_or_default();
+        let twice = if words.starts_with(NO_ALPHA) {
+            other.replace(words.to_owned()).is_some()
+        } else if Some(words) == alpha_2 {
+            std::mem::replace(&mut has_alpha_2, true)
+        } else {
+            return error(format!(
+                "the screens' page's table has the first row {words:?}, which is neither that of a \
+                 build that is no alpha nor Alpha 2's, {alpha_2:?}"
+            ));
+        };
+        if twice {
+            return error(format!(
+                "the screens' page's table has two rows like {words:?}"
+            ));
+        }
+    }
+    match other {
+        Some(other) => Ok((other, has_alpha_2)),
+        None => error("the screens' page's table has no first row of a build that is no alpha"),
+    }
+}
+
 impl Screens {
     /// Reads the screens' page: the first `text` block after page 1's heading, and after each of
-    /// the last page's three cases.
+    /// the last page's three cases, and the first rows of its table.
     pub fn parse(text: &str) -> Result<Self> {
         let block = |heading: &str| -> Result<Vec<String>> {
             let Some(at) = text.find(heading) else {
@@ -264,10 +314,17 @@ impl Screens {
             }
         };
         let first = block("## Page 1:")?;
+        let [_, shown, its_own] = ALPHA_2;
+        let alpha_2 = first
+            .first()
+            .and_then(|row| row.strip_prefix(shown))
+            .map(|rest| format!("{its_own}{rest}"));
+        let (other, has_alpha_2) = table_rows(text, alpha_2.as_deref())?;
         let screens = Self {
             title: first.first().cloned(),
             alpha: quoted(ALPHA_VERSION)?,
-            other: format!("{TITLE}{}", quoted(&format!("| `{TITLE}"))?),
+            other,
+            alpha_2: alpha_2.filter(|_| has_alpha_2),
             first,
             cases: [
                 block("### In case (a)")?,
@@ -301,10 +358,11 @@ impl Screens {
     }
 
     /// Takes the first row that a package of `version` must show: the blocks' own for the alpha
-    /// that they show, and for a build that is no alpha its row, with that version at its end, in
-    /// the same column. No row is right for another alpha, for a release or without a version, so
-    /// each page of such a package fails until the screens' page shows that build. The version also
-    /// says whether the package is for testers ([`empty::for_testers`]).
+    /// that they show, that row with its own number for Alpha 2 if the page's table has it too
+    /// ([`ALPHA_2`]), and for a build that is no alpha its row, with that version at its end, in the
+    /// same column. No row is right for another alpha, for a release or without a version, so each
+    /// page of such a package fails until somebody gives that build its row. The version also says
+    /// whether the package is for testers ([`empty::for_testers`]).
     pub fn expect_version(&mut self, version: &str) {
         self.testers = empty::for_testers(version);
         let pre = version.split_once('-').map(|(_, pre)| pre);
@@ -313,6 +371,8 @@ impl Screens {
             .is_some_and(|number| number.bytes().all(|b| b.is_ascii_digit()));
         self.title = if version == self.alpha {
             self.first.first().cloned()
+        } else if version == ALPHA_2[0] {
+            self.alpha_2.clone()
         } else if pre.is_none() || another_alpha {
             None
         } else {
@@ -719,25 +779,30 @@ mod tests {
 
     /// TASKS item 403: on both pages the first row must be the one of the package's own version.
     /// Each build's own row passes, and every other one is refused: the next alpha's, Alpha 1's on
-    /// a build after it, that build's on Alpha 1, another version's, and none. For another alpha,
-    /// for a release and without a version every row is refused, the "not an alpha" row with that
-    /// version at its end too, and the problem says why.
+    /// a build after it, that build's on Alpha 1, another version's, and none. Alpha 2's is Alpha
+    /// 1's with another number, sign for sign (TASKS item 425). For any other alpha, for a release
+    /// and without a version every row is refused, the "not an alpha" row with that version at its
+    /// end too, and the problem says why.
     #[test]
     fn the_first_row_is_the_one_of_the_packages_version() {
         let alpha = "  Intuence Operating System, Alpha 1                  A development snapshot";
         let next = "  Intuence Operating System, Alpha 2                  A development snapshot";
+        let third = "  Intuence Operating System, Alpha 3                  A development snapshot";
         let after = "  Intuence Operating System, not an alpha                  0.1.0-alpha.1.dev";
         let later = "  Intuence Operating System, not an alpha                 0.1.0-alpha.12.dev";
         let wrong = "  Intuence Operating System, not an alpha                      0.1.0-alpha.2";
         let bare = "  Intuence Operating System, not an alpha                              0.1.0";
-        let rows = [alpha, next, after, later, wrong, bare, ""];
+        assert_eq!(next, alpha.replace("Alpha 1", "Alpha 2"));
+        let rows = [alpha, next, third, after, later, wrong, bare, ""];
         for (version, right) in [
             ("0.1.0-alpha.1", Some(alpha)),
+            ("0.1.0-alpha.2", Some(next)),
             ("0.1.0-alpha.1.dev", Some(after)),
             ("0.1.0-alpha.12.dev", Some(later)),
-            // Not until the screens' page shows Alpha 2 or a release, and not where the package
+            // Not until somebody gives Alpha 3 or a release its row, and not where the package
             // names no version.
-            ("0.1.0-alpha.2", None),
+            ("0.1.0-alpha.3", None),
+            ("0.1.0-alpha.20", None),
             ("0.1.0", None),
             ("", None),
         ] {
@@ -758,6 +823,82 @@ mod tests {
             let why = result.err().unwrap_or_default();
             let said = why.iter().any(|w| w.ends_with(NO_TITLE));
             assert_eq!(said, right.is_none(), "{version:?}: {why:?}");
+        }
+    }
+
+    /// TASKS item 425: the two first rows in the page's table are known by their own words, in
+    /// either order. A page of the time before, without Alpha 2's, is read and has no row for Alpha
+    /// 2. A page is refused where the row of a build that is no alpha is missing, where either row
+    /// stands twice, and where either has one letter changed, each time with words of its own.
+    #[test]
+    fn the_tables_first_rows_are_known_by_their_own_words() {
+        const NEXT: &str =
+            "| `  Intuence Operating System, Alpha 2                  A development snapshot` | It";
+        const AFTER: &str =
+            "| `  Intuence Operating System, not an alpha                  0.1.0-alpha.1.dev` | It";
+        let page = document();
+        let is = |line: &str, row: &str| line.split('`').take(2).eq(row.split('`').take(2));
+        // The page with `rows` in the place of both.
+        let with = |rows: &[&str]| -> String {
+            let (mut lines, mut found) = (Vec::new(), 0);
+            for line in page.lines() {
+                if is(line, NEXT) || is(line, AFTER) {
+                    found += 1;
+                    if found == 1 {
+                        lines.extend_from_slice(rows);
+                    }
+                } else {
+                    lines.push(line);
+                }
+            }
+            assert_eq!(found, 2, "the page itself has each of them once");
+            lines.join("\n")
+        };
+        let titles = |page: &str| {
+            ["0.1.0-alpha.2", "0.1.0-alpha.1.dev"].map(|version| {
+                let mut screens = Screens::parse(page).unwrap();
+                screens.expect_version(version);
+                screens.title().map(str::to_owned)
+            })
+        };
+        let words = |row: &str| row.split('`').nth(1).map(str::to_owned);
+        let both = [words(NEXT), words(AFTER)];
+        assert_eq!(titles(&page), both, "the page as it is");
+        let (one, other) = (with(&[NEXT, AFTER]), with(&[AFTER, NEXT]));
+        assert_eq!(titles(&one), both, "Alpha 2's row in front");
+        assert_eq!(titles(&other), both, "Alpha 2's row behind");
+        let before = include_str!("../tests/fixtures/alpha-1-screens.txt");
+        for page in [before, &with(&[AFTER])] {
+            let only = [None, words(AFTER)];
+            assert_eq!(titles(page), only, "no row for Alpha 2");
+        }
+        let (none, two) = ("has no first row of a build", "has two rows like");
+        let strange = "which is neither that of a build that is no alpha nor Alpha 2's";
+        let changed = |row: &str, old: &str, new: &str| {
+            assert_eq!(row.matches(old).count(), 1, "{old:?}");
+            row.replace(old, new)
+        };
+        let refused = |rows: &[&str], why: &str| {
+            let said = Screens::parse(&with(rows)).err().map(|e| e.to_string());
+            assert!(
+                said.as_ref().is_some_and(|said| said.contains(why)),
+                "{rows:?}: {said:?}"
+            );
+        };
+        refused(&[], none);
+        refused(&[NEXT], none);
+        refused(&[AFTER, AFTER], two);
+        refused(&[NEXT, AFTER, NEXT], two);
+        for (old, new) in [
+            ("snapshot", "Snapshot"),
+            ("Alpha 2", "Alpha 3"),
+            ("Intuence", "Intuance"),
+            ("2  ", "2 "),
+        ] {
+            refused(&[&changed(NEXT, old, new), AFTER], strange);
+        }
+        for (old, new) in [("not an", "Not an"), ("Intuence", "Intuance")] {
+            refused(&[NEXT, &changed(AFTER, old, new)], strange);
         }
     }
 

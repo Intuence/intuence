@@ -26,8 +26,10 @@
 //! on the console. It never prints a key (KB9).
 //!
 //! **The capability** (I1): until VNBF manifests carry capabilities, a process may be lent the
-//! keyboard only if the kernel gave it the right to it (`Process::let_keyboard`), which only the boot
-//! proof does, where it lends. That grant is a stand-in for the manifest's declaration.
+//! keyboard only if the kernel gave it the right to it (`Process::let_keyboard`), which only two places
+//! do, right where they lend: the boot proof, and in the package's kernel the one that starts the program
+//! a person types into (ADR-0021 Amendment 2, P3; TASKS item 444). That grant is a stand-in for the
+//! manifest's declaration.
 #![forbid(unsafe_code)]
 
 use core::fmt::Write as _;

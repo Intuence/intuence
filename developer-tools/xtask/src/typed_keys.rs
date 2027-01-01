@@ -432,6 +432,7 @@ fn typed(
         during: &[],
         end: crate::check_screen_text,
         typed,
+        typed_start: None,
     });
     put_in(&mut scenario.markers, choice, lines);
     scenario

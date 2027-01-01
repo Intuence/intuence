@@ -18,6 +18,7 @@ bench = false
 [dependencies]
 intuence-abi = { path = "../../../runtime/abi" }
 intuence-kernel-client = { path = "../../../runtime/kernel-client" }
+intuence-lent-screen = { path = "../../../ui/lent-screen" }
 intuence-rendering = { path = "../../../ui/rendering" }
 intuence-rt = { path = "../../../runtime/rt" }
 

@@ -1448,18 +1448,22 @@ mod tests {
                 true,
                 true,
                 &begun,
-                "It is running in its own window. To leave, close that window.",
+                &[
+                    "It is running in its own window. To leave, close that window.",
+                    "If you do not see it, it may be behind other windows or on another desktop.",
+                ][..],
             ),
             (
                 true,
                 false,
                 &begun,
-                "It is running without a window, and ends when it has finished or has stopped.",
+                &["It is running without a window, and ends when it has finished or has stopped."]
+                    [..],
             ),
-            (false, true, &empty, "@NAME@, @VERSION@@SNAPSHOT@"),
+            (false, true, &empty, &["@NAME@, @VERSION@@SNAPSHOT@"][..]),
         ] {
-            let terminal =
-                &start_sh::rows(&[terminal, ""], &[("@VERSION@@SNAPSHOT@", "version 1")]);
+            let rows = [terminal, &[""]].concat();
+            let terminal = &start_sh::rows(&rows, &[("@VERSION@@SNAPSHOT@", "version 1")]);
             let mut shown = Shown {
                 machine,
                 window,

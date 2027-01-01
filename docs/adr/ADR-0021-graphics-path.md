@@ -116,7 +116,9 @@ The kernel's rasterizer proof depends on the new crate. The image and dependency
 
 Note, 2026-12-06 (TASKS item 274, review finding R274-R3-5; owner item 480). The kernel claims the framebuffer's pages when it installs its address space, so `map_mmio` refuses any range over them with `Claimed`. A second mapping, uncached as every MMIO mapping is, would give write-combining pages two memory types. Intel does not support that, and says the result can be undefined (SDM 325384-093, Vol. 3A §14.12.4). AMD's manual forbids only mixing cacheable and uncacheable types on one page, and counts both WC and UC as uncacheable (APM 24593 r3.46, Vol. 2 §7.8.7). On both, writes through that mapping would be made outside any drawing, so no fence would bound them. A display driver that maps a range over those pages, the whole BAR that holds the framebuffer included, needs this rule changed first: the kernel would hand its claim over with the display, under a decision of its own.
 
-## Amendment 2 (Accepted, 2026-12-23, by the Founder session under owner items 440 and 615; nothing of it is built): the screen and the keyboard for one signed program after the checks
+## Amendment 2 (Accepted, 2026-12-23, by the Founder session under owner items 440 and 615; built by TASKS item 444): the screen and the keyboard for one signed program after the checks
+
+*(2027-01-01, TASKS item 444: P1 to P7 are built, and starts of the package's kernel, or of the same kernel with its record open, show each of them. The second comparison's refusals and the keys between the loans ran with the open one alone. For most of these starts the kernel, the program or the medium was changed for that one start, and no test repeats those. For a Loader Service that keeps its handle to the program (P3) a stand-in counts. The kernel's entry on that item says what was shown, and what wasn't.)*
 
 **Performance cost** (ADR-0018 V3): Unmeasured, owed (cost ledger row CL85), once a start, before the verdict, the program's process made and its file's entry checked; after the last line of the checks, two loans, one comparison and the start. Nothing on a path that runs often. A key costs nothing more than ADR-0022 says.
 
@@ -160,6 +162,10 @@ The process is made and its file mapped, and the start record's place and size a
 - **The kernel compares both, the handles and the limits, with that list twice:** before the verdict, without the loans, as part of P2; and right before the start, with them, from the program's handle table as it then is. If the second comparison differs, or a loan fails, that table is closed, what was lent is taken back, and the program never runs.
 - Only then is it true that the program cannot save or send what is typed.
 
+**Note of 2026-12-31, on a program that isn't started** (TASKS item 444). The place that starts it takes back what was lent. Then a kernel thread gives the program up, with interrupts on, and with that its table closes. If no thread takes it on, that place still has the program and tries again, for as long as the machine is on: nothing has run in the program, nothing can start it, and it has no loan.
+
+**Note of 2026-12-31, on the keys that take the screen back** (TASKS item 444; the Chief Security Architect). The second comparison asks what the program holds, and not whether the loans are still on, since the keys that take the screen back can come at any moment. If they come after both loans and before its first instruction, it runs without the screen and without the keyboard, and the line is `taken back`.
+
 ### P5. What the record says about the program, and who reads it
 
 **Every line about the program begins with `intuence-kernel: alpha: typing program: `.** What follows:
@@ -172,23 +178,33 @@ The process is made and its file mapped, and the start record's place and size a
 
 | After it | When |
 |---|---|
-| `started` | right before its first instruction |
+| `started` | right before its first instruction *(2026-12-31: right after its first thread is queued, by the note below)* |
 | `did not start` | a loan failed, or the second comparison differed, and not because of the keys that take the screen back |
 | `ended by itself` | it asked to end (narrowed by the note of 2026-12-23 below) |
 | `ended by a fault: ` and its kind | (one more kind: the note below) the kind is a name from the kernel's own list. A refused system call is one, and so is a page of its file that does not match its hash |
 | `gave the screen back` | it closed its handle to the screen and went on running |
-| `taken back` | a person pressed the keys that take the screen back (ADR-0022, I4), from the first loan on, also before the program's first instruction. A loan that is refused because of them belongs here |
+| `taken back` | a person pressed the keys that take the screen back (ADR-0022, I4), from the first loan on, also before the program's first instruction. A loan that is refused because of them belongs here *(2026-12-31: with one exception, by the note below)* |
 
-- **One line about its end, the first that comes.** Nothing that the program does later makes another.
+- **One line about its end, the first that comes** *(2026-12-31: with one exception, by the note below)*. Nothing that the program does later makes another.
 - **"Taken back" is always a person's act.** Only the interrupt's own handler sees those keys, so the program can neither cause this ending nor imitate it. No words say that the program has ended: it may still run, without screen or keys.
 - **Never in the record:** an address or a register; a fault's error code, of which the program can choose 16 bits; the number of a refused system call; the exit code; how many keys were typed.
 - **Accepted by name:** a program chooses how it ends. With a fixed list of kinds, that tells about one letter, once in a start.
 
-**Note of 2026-12-23, on how the program's own errors are told** (the Founder session, owner items 440 and 615; nothing of it is built). A program that stops on an error of its own asks to end like any other. By the table alone such a start would look as if it had ended well.
+**Note of 2026-12-23, on how the program's own errors are told** (the Founder session, owner items 440 and 615; nothing of it is built). A program that stops on an error of its own asks to end like any other. By the table alone such a start would look as if it had ended well. *(2026-12-31, TASKS item 444: it is built, in the program and in the kernel, and host tests hold it.)* *(2027-01-01: both starts of the last point ran with the kernel, each with the planted fault beside it, and the record and the page said so. That the terminal and the status say so is held by made-up records, since no start file has run with such a program.)*
 
 - **The typing program ends with exit code 0 only if it ended as it was meant to, and with any other code if not.** That is a promise of this one program, its runtime included, and a test holds it. The kernel looks only at whether the code is 0, and only for this program. It is no rule for other programs: ADR-0011's L14 stays as it is, and how a process's end is reported in general is still to be decided there.
 - **What the record says:** `ended by itself` comes only for exit code 0. Every other code gives `ended by a fault: an error of its own`, one more kind from the kernel's own list. The code itself stays out of the record. If the screen or the keyboard was taken back first, `taken back` stays the one line, whatever the code.
 - **Tests:** the program ends once by a panic, and once by a call that failed. The page, the terminal and status 1 say so. The planted fault: the kernel takes every exit for an ordinary one.
+
+**Notes of 2026-12-31** (TASKS item 444; the Founder session and the Chief Security Architect, owner items 440 and 615):
+
+- **On a program that isn't started.** The two lines on it say `did not pass` in place of `failed`. A check can also have had nothing to test, not have been measured, not have been checked, or not have run. The check's own line says which. The first of these that fits is the line: its own check, the size of the screen, the four checks that it rests on.
+- **On `started`.** The line follows the queueing of the program's first thread, and doesn't come before it. Only the queueing itself shows whether the processor has room for it. Said before, the line could stand in the record of a program that then did not start. From then on another processor can run the program, so the line says nothing of its first instruction. It always stands before the line about the program's end, however soon that comes: the boot flow alone writes both, one after the other.
+- **On the end of the record.** Behind the record's last line the package's kernel writes nothing but the lines about the program and the report of a stop, and the console's own notice that lines were lost or that a serial port stopped. No rule rests on that: what may never stand in the record stays forbidden without it.
+- **On a damaged page.** Nor does the record say which page of a verified image was found damaged, once a person may have typed: which pages of the font are touched depends on the letters. From P6's mark on, the kernel doesn't write its line about such a page. The program's own line says that a page of its file didn't match.
+- **On what came first.** The line about the program's end names what came first: its end, the keys, or its giving the screen back. One ending counts whatever came first, as long as the line has not been written: a page of its file that does not match its hash. Nothing that a person or the program does can cause it. A program that runs on after the line may find such a page then, and the record says nothing of it.
+- **On what ended it.** One kind more is `the kernel lost sight of it`: the kernel took the screen back by itself, or knows nothing of the loan, or recorded no end in ten seconds. The program may still run then. The names of exceptions among the kinds are those thirteen that an instruction in ring 3 can raise (Intel SDM 325384-093, Vol. 3A §7.15), and any other is `another exception`.
+- **On the program's memory.** Once the kernel has recorded that the program ended, it writes one more line, in one of three fixed texts: `all its memory is free again`, `its memory could not be fully accounted for`, or `its memory could not be counted in time`. It is the kernel's own count, and no second line about how the program ended. It has no number. The third text comes only where something was still on its way back and more time could settle it. Anything else that is wrong gives the second, also where both are true. The line isn't written after `taken back` or `gave the screen back`, nor where the kernel hasn't recorded an end, since the program may still run then. "Free" says that the kernel can use the memory again, and not that what was typed is gone from it. The program's file isn't counted: it stays in the memory for the whole start. If the record has the line about the end and not this one, the line about the end decides: a person can close the window in between.
 
 **The verdict and the result stay as they were:** they are about the checks, and the program comes after them. So these lines have to be read:
 
@@ -203,7 +219,7 @@ The process is made and its file mapped, and the start record's place and size a
 | no line at all, and none before it | none | the result, and that the program had not started yet; start it again, and report it if it happens twice | 1 |
 | anything else | as without a program | as without a program | as the result says |
 
-- **The status, one rule from Alpha 2 on:** 0 only where there is a whole result and it asks for no report; 130 after Control and C, or Control and \, before a result; 1 for everything else. A request that depends on something the start file can't know, as in the row for a program still running, doesn't change the status.
+- **The status, one rule from Alpha 2 on:** 0 only where there is a whole result and it asks for no report; 130 after Control and C, or Control and \, before a result; 1 for everything else. A request that depends on something the start file can't know, as in the row for a program still running, doesn't change the status. *(2026-12-31, TASKS item 444: the table has status 1 for "no line at all". After Control and C the start file says that the program had not started yet, and asks for nothing, so the status is the result's.)*
 - **Without a window** the start file ends the machine at the last line of the checks. It judges the record up to that line, and behind it only a stop's report. A stop in the last second, after the start file has begun to end the machine, may or may not be in the record. If it is there, it counts.
 - **The start files print their own fixed words** for the program and for such a stop, and never a line of the record.
 
@@ -262,7 +278,7 @@ A stop's report prints registers. They could hold typed letters, up to 32 in fou
 | The program closes its handle to the screen, runs on, and then faults: one line, `gave the screen back` | A second line for the later fault |
 | The program faults with an address made of typed letters: none of them is in the record, neither as letters nor as numbers | The address written to the record |
 | It ends with an exit code, a refused call's number and a fault's error code made of typed letters: none is in the record | Each of the three written to it |
-| Two planted stops of the kernel, with known letters in all four general registers: one while the program runs, one after the keys that take the screen back. None is shown. Shown so far in the build for typed keys alone, and with other values in the registers: see P6's note of 2026-12-27 | The report without P6; the mark cleared at the loan's end |
+| Two planted stops of the kernel, with known letters in all four general registers: one while the program runs, one after the keys that take the screen back. None is shown. Shown so far in the build for typed keys alone, and with other values in the registers: see P6's note of 2026-12-27. *(2027-01-01, TASKS item 444: shown with the package's kernel, once each, with letters in all four registers in one stop and addresses of the kernel's image in all four in the other.)* | The report without P6; the mark cleared at the loan's end |
 | After the program's end, and after a planted stop, no pixel of its page is left | The screen not cleared |
 | After the end of the loan, a new reader gets none of the old keys | The queue not emptied |
 | A stop in the keyboard's files whose message carries a value is refused by the check | One such message added |

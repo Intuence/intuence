@@ -156,6 +156,10 @@ struct Identifier {
 /// The file that serves the first touch of a page of a sealed image.
 const SERVES_TOUCHES: &str = "framekernel/src/sealed.rs";
 
+/// The file with what the package's kernel does behind its checks: it starts the program that a person types into, and no
+/// other kernel has it (TASKS item 444).
+const AFTER_THE_CHECKS: &str = "framekernel/src/first_file/run/typing.rs";
+
 /// The host tests of the core's record of the screen's loan, and those of the screen's hand-over.
 const SCREEN_TESTS: &str = "framekernel/src/keyboard/screen/tests.rs";
 const HANDOVER_TESTS: &str = "framekernel/src/handover/tests.rs";
@@ -218,6 +222,10 @@ const IDENTIFIERS: &[Identifier] = &[
             (
                 "framekernel/src/keyboard_proof/typed.rs",
                 "the typed build's part of the keyboard proof asks that it be refused to a process the secure attention key escaped from",
+            ),
+            (
+                AFTER_THE_CHECKS,
+                "the package's kernel lends it to the one program that a person types into, once its checks have ended (TASKS item 444)",
             ),
         ],
     },
@@ -307,6 +315,10 @@ const IDENTIFIERS: &[Identifier] = &[
             (
                 "framekernel/src/keyboard_proof/typed.rs",
                 "the typed build's part lends it to the copies of the program that it launches, and asks that it be refused after the secure attention key",
+            ),
+            (
+                AFTER_THE_CHECKS,
+                "the package's kernel lends it to the one program that a person types into, right after the screen (TASKS item 444)",
             ),
         ],
     },
@@ -481,6 +493,10 @@ const IDENTIFIERS: &[Identifier] = &[
                 "framekernel/src/keyboard_proof/typed.rs",
                 "the typed build's steps, which compare the answer with what they did",
             ),
+            (
+                AFTER_THE_CHECKS,
+                "the place that starts the program that a person types into waits by it until that program's loan of the screen is over, and the record's line goes by its answer first (TASKS item 444)",
+            ),
         ],
     },
     Identifier {
@@ -537,7 +553,7 @@ const IDENTIFIERS: &[Identifier] = &[
         files: &[
             (
                 "framekernel/src/typed_text.rs",
-                "defines it, in the typed build and for its host tests alone",
+                "defines it, in the typed build, in the package's kernel and for its host tests",
             ),
             (
                 "framekernel/src/typed_text/tests.rs",
@@ -546,6 +562,10 @@ const IDENTIFIERS: &[Identifier] = &[
             (
                 "framekernel/src/keyboard_proof/typed.rs",
                 "the typed build's two planted stops with the mark set, just before the loans",
+            ),
+            (
+                AFTER_THE_CHECKS,
+                "the start of the program that a person types into, before its loans begin (TASKS item 444)",
             ),
         ],
     },
@@ -557,6 +577,10 @@ const IDENTIFIERS: &[Identifier] = &[
             (
                 "framekernel/src/keyboard_proof.rs",
                 "the keyboard proof gives it to the programs that it lends the keyboard, right before the loan",
+            ),
+            (
+                AFTER_THE_CHECKS,
+                "the package's kernel gives it to the one program that a person types into, right before the loan (TASKS item 444)",
             ),
         ],
     },

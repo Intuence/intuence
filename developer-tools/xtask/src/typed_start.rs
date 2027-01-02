@@ -8,7 +8,7 @@
 //!
 //! **What this shows, and what it doesn't.** It shows the two loans, the way of the keys and the program's own drawing on
 //! the screen. The expected page comes from the program's own library. So that a wrong letter in that library is found too,
-//! two of these pages were read as pictures, and [`page`]'s tests hold them by their hashes (QA's row T1, TASKS item 425).
+//! each of these pages was read as a picture, and [`page`]'s tests hold them by their hashes (QA's row T1, TASKS item 425).
 //!
 //! Behind the checks' last line the record may have three lines, in one order ([`ENDS`]), and each step looks at them too.
 //! So a program that ended too early, or a stop of the kernel, is a failure with its own words, and not a picture that

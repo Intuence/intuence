@@ -835,7 +835,7 @@ rem enough for its caller to know where to cut it. Each character is compared wi
 rem by findstr's ranges, which do not follow ASCII's order. It runs in its caller's block, under delayed expansion,
 rem with no setlocal of its own, so that what it keeps stays there (TASKS item 392).
 :printable
-if not defined %1 exit /b
+exit /b
 set "kept="
 for /l %%i in (0,1,%2) do if not "!%1:~%%i,1!"=="" (set "char=!%1:~%%i,1!" & set "like=?" & (for /l %%j in (0,1,94) do if "!char!"=="!printable:~%%j,1!" set "like=!char!") & set "kept=!kept!!like!")
 set "%1=!kept!"

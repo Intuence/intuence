@@ -1,0 +1,171 @@
+# The package on an older QEMU than the newest: the one that Ubuntu 26.04 installs, 10.2.1 (QA's test B3; TASKS items
+# 258 and 425).
+#
+# ON A CONTROL BRANCH ALONE, never merged. A push to that branch starts it, for the package of `main` at the commit that
+# is written below. That package goes on into the typing program, and its machine has a keyboard.
+#
+# IT IS THE SECOND REHEARSAL, and counts for no alpha: it shows whether the tool, this script and the three Python scripts
+# fit such a package, before they run on Alpha 2's own file. In the first one, on 2027-01-02, row S19 was "not run" on both
+# processors, since QA's tool couldn't see that the row's control had begun a machine. `main`'s tool sees it since pull
+# request 726 (TASKS items 425 and 454).
+#
+# WHAT IT SHOWS, if it passes: the package with the SHA-256 that stands below starts on Ubuntu 26.04 as the tester's
+# page says, with the three packages that the page names, from Ubuntu's own archive, QEMU's firmware among them. In
+# QEMU's own window it comes to page 1, the picture, the typing program and the last page, and without one to the checks'
+# end, with a result that asks for nothing. A start beside a record that can't be renamed is refused, in the start file's own words (TASKS item 454). That
+# is done on QEMU's software processor, and once more with the machine's own processor, if it lends one through KVM. A
+# run without it says "not run" for that half, and nothing more.
+#
+# THREE PARTS MORE, which QA's tool has no row for. Each judges by itself, and none hides another:
+#   - keys: a key that comes before our system runs, or three while its checks do, and a normal start behind each
+#     (.github/ci/early-keys.py). Each start has a limit for the time that its key may cost. A longer one is a finding;
+#   - entries: what the entries of the firmware's own menu do, and whether one reaches anything outside QEMU
+#     (.github/ci/menu-entries.py). Its control sends to this machine's own 127.0.0.1, and to no other address;
+#   - window: the keys that belong to QEMU's own window, pressed while the checks run and while the typing program does
+#     (.github/ci/window-keys.py).
+#   They have the machine's own processor if it lends one, as most testers' computers do, and otherwise QEMU's.
+#
+# WHAT IT DOESN'T SHOW:
+#   - The oldest version that the start file takes, 9.0, or any other between that and the newest. The tester's page
+#     names a version only after a whole start on it.
+#   - Any other Linux than Ubuntu 26.04: no older Ubuntu, and no other distribution, Debian among them.
+#   - Today's newest QEMU, which is B3's other half. package.yml's jobs and QA's own run have that.
+#   - macOS and Windows with a QEMU of this age.
+#   - A real computer (§74, rule 30). The machine is QEMU's, and GitHub's is a virtual one itself.
+#   - What a person sees. QEMU's window opens on a screen that is only memory (Xvfb), and nobody looks at it. The pages
+#     are read from QEMU's own picture of the machine's screen.
+#
+# WHAT LINUX CAN'T MEASURE HERE, of the tool's groups `start`, `window` and `record`. It was written down before the
+# first run:
+#   - D7, the window's first size: "not run", always. The tool reads it on a Mac alone. It is the one row that may be.
+#   And these rows show less than on a Mac:
+#   - E9: the record is searched for the person's name, the home folder, the computer's name and its network addresses.
+#     On a Mac it is for the serial number as well.
+#   - H2: every file that QEMU is given must lie in the package's folder, as on a Mac. What QEMU has open besides is
+#     only written down, and "QEMU's folder" is /usr there, and so nearly every installed file.
+#   - F3: ~/.config, ~/.cache, ~/.local/share, the top of the home folder and /tmp are compared. The other four places
+#     are a Mac's.
+#   - F1 and F2: the window is closed through QEMU's monitor, as on a Mac. Nobody presses GTK's own button.
+#   - C1 to C3: the times are a shared machine's. They are held to the same limits, and compared with no other.
+#   - S19: a folder in the way stands for the two locks, since a lock on a file needs an administrator here.
+#
+# IF IT FAILS, the log names the step and the tests. For the tool's rows it leaves out what the kernel and the tool said,
+# on purpose, since the log is public. The cause is looked for by the project, not in this log. "Not run" is no pass.
+#
+# THE KEYBOARD'S CHECK, in every start that QA's tool and the three parts make without a key: the log has the numbers at
+# its end, since the records go away with the machine. Any but "0 bytes from the controller, tried again 0 times" or an end
+# before a result makes the step red, and so does a machine without the keyboard's controller. `package-test` keeps no
+# record of each start, so its starts aren't among them.
+#
+# THE SECOND STEP is not in this file: DEBIAN 13'S 10.0.13, in a job of its own on a fresh machine of the same kind. A
+# failure on Debian's isn't covered by a pass on Ubuntu's.
+#
+# NO MERGE WAITS FOR IT. It runs for the one file whose commit and SHA-256 stand below. It publishes nothing: no release and no cache.
+# It has no secret and only reads the repository. It fetches from Ubuntu's archive through GitHub's own list of mirrors,
+# and the pinned Rust toolchain, as other jobs here do, and from nowhere else. The log has the name, the version, the size
+# and the SHA-256 of each package that it fetches.
+name: The package on an older QEMU
+
+on:
+  push:
+    branches: [ci-control/t425-rehearsal-2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oldest-qemu
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # pipefail, so that a step's own failure is not hidden by a tee.
+    shell: bash
+
+env:
+  # As in package.yml: QEMU's software processor on a shared runner is slow.
+  INTUENCE_BOOT_TEST_TIMEOUT: 600
+  # The package that is tested: its commit, and the SHA-256 of the one that `main`'s own jobs built from it, on Linux and on a Mac.
+  # It is `main`'s own package of 2027-01-02, and not Alpha 2's file. The job's first step refuses what isn't 40 and 64 digits.
+  COMMIT: 49ab4b8870e68b65c8a4e92bbdcd042bda826551
+  PACKAGE_SHA256: 9106bbadc6f11e8307801e5585c1bc817c006a477eee224b79b86ac9fcd001aa
+
+jobs:
+  ubuntu:
+    name: Ubuntu 26.04, with its own QEMU and firmware
+    runs-on: ubuntu-26.04
+    # GitHub's own limit for a job. The steps' limits below say more, and each part ends by its own.
+    timeout-minutes: 360
+    steps:
+      # First, so that nothing is checked out by a name that could move.
+      - name: The commit and the package's SHA-256 are given in full
+        run: |
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the commit is not 40 digits of 0-9 and a-f"; exit 1; }
+          [[ $PACKAGE_SHA256 =~ ^[0-9a-f]{64}$ ]] || { echo "::error::the SHA-256 is not 64 digits of 0-9 and a-f"; exit 1; }
+      # Two checkouts, since the package's name and folder hold its commit: a package that is built from a later commit
+      # is another file. `tested` makes and starts the package. `tools` has this job's scripts and QA's tool, which may
+      # be newer than the package.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          path: tested
+          persist-credentials: false
+      - name: Install the Rust toolchain that the package's commit pins
+        working-directory: tested
+        run: bash .github/ci/install-rust.sh
+      - name: Install the Rust toolchain that the tool's commit pins
+        working-directory: tools
+        run: bash .github/ci/install-rust.sh
+      # Before anything is installed or started: a package with other bytes ends the job here.
+      - name: Build the package, and compare it with the tested one
+        run: bash tools/.github/ci/oldest-qemu.sh package
+      - name: Install the packages that START-HERE.txt names, from Ubuntu's archive alone
+        id: install
+        run: bash tools/.github/ci/oldest-qemu.sh install
+      # From here on each part runs whatever came of the others, as long as the packages are there. A red one stays red.
+      - name: Start the package as a tester would, on QEMU's software processor
+        id: start
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 45
+        run: bash tools/.github/ci/oldest-qemu.sh start software
+      - name: Read its pages with QA's tool, on QEMU's software processor
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 45
+        run: bash tools/.github/ci/oldest-qemu.sh read software
+      - name: See whether this machine lends its own processor
+        id: kvm
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bash tools/.github/ci/oldest-qemu.sh kvm
+      - name: Start the package as a tester would, through KVM
+        if: ${{ !cancelled() && steps.kvm.outputs.lent == 'yes' }}
+        timeout-minutes: 30
+        run: bash tools/.github/ci/oldest-qemu.sh start kvm
+      - name: Read its pages with QA's tool, through KVM
+        if: ${{ !cancelled() && steps.kvm.outputs.lent == 'yes' }}
+        timeout-minutes: 30
+        run: bash tools/.github/ci/oldest-qemu.sh read kvm
+      # 50 starts of three quarters of a minute to a good minute each.
+      - name: Keys that come before our system runs, and what each costs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 120
+        run: bash tools/.github/ci/oldest-qemu.sh keys ${{ steps.kvm.outputs.lent == 'yes' && 'kvm' || 'software' }}
+      - name: The firmware's menu, and whether an entry of it reaches anything outside QEMU
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 60
+        run: bash tools/.github/ci/oldest-qemu.sh entries ${{ steps.kvm.outputs.lent == 'yes' && 'kvm' || 'software' }}
+      - name: The keys of QEMU's own window, while the checks run and while somebody types
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 60
+        run: bash tools/.github/ci/oldest-qemu.sh window ${{ steps.kvm.outputs.lent == 'yes' && 'kvm' || 'software' }}
+      - name: The job left the package's checkout as committed
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: tested
+        run: bash .github/ci/checkout-unchanged.sh
+      - name: The job left the tool's checkout as committed
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: tools
+        run: bash .github/ci/checkout-unchanged.sh

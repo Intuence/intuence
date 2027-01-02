@@ -658,11 +658,15 @@ A window that closed before the result came, where the record gives no reason (T
 ````
 There is no result, because the window closed before it came.
 If you closed it to leave, nothing is wrong.
+Ctrl, Alt and Delete can restart the simulated computer, and the window closes.
+If you pressed them, please start it again.
 Did it close by itself, had no new dot come for 2 minutes, or had its page
 given way to small technical lines? Then please keep intuence-log.txt, which
 says how far it came, and try again: each start is a new one.
 If that happens again, please report it. START-HERE.txt says how.
 ````
+
+The third row and the fourth are for whoever pressed those keys before the system had the keyboard (TASKS item 425). The start file doesn't tell such a restart from a window that was closed, so the third row says "can". If somebody changed the start file to give other memory, the third row still comes. In place of the fourth and all behind it, the file then says how much memory it was started with, and asks for a new start with the unchanged file (TASKS item 424).
 
 Before there was a record, these take the place of the last four:
 
@@ -1010,7 +1014,7 @@ By the AI sessions that built the pages. The words are the ones above: the kerne
 - **A check not measured** *(TASKS item 278, 2026-12-06, under owner item 478's amendment A: the building session's words, which the Founder session accepted the same day)*. Three checks can be one: "wait timing", "CPU accounting" (TASKS item 103) and "scheduler weights" (TASKS item 394). "Wait timing" and "scheduler weights" can be one only where a hypervisor runs the processor and the start showed earlier that its computer was slow. Its mark on the first page is `?`, and the row under the legend says what it means: `A ? means not measured: see the result.` (since TASKS item 288, `A ? means not measured or not checked: see the result.`, above; since TASKS item 430 both rows of the legend have other words, as on page 1 above). The Founder session chose that row: the legend's own row has no room for it within 80 columns, so it stayed word for word until then. The result counts it apart and asks for a report: `RESULT: 83 of 85 checks passed. 1 FAILED, 1 not measured. Please report it.` A result longer than its row goes on in the next one. Under it, with the failures, stands `NOT MEASURED: wait timing`. When no more than two checks failed or were not measured, two rows follow it: `The computer had too much else to do at the time to measure this check.` and `It is not counted as passed. A start on an idle computer may measure it.` The record has `intuence-kernel: alpha: not measured: wait timing` under its result, and the start files print the same row and its two rows under theirs. Nothing calming stands beside it, so the word "busy" is not used.
 - **The row on a Mac's full screen** is on both pages, because a Mac hides the window's buttons there and "close this window" cannot be done as it stands. It speaks only of a Mac, where Command and Tab are right. (A): that a person finds it in time, and that the two keys work when a person presses them; only a program has pressed them (CI).
 - **Picture, not tested:** "Not tested. It has no screen that this picture can be drawn on."
-- **Picture, ended early** (TASKS item 427): the record says `intuence-kernel: alpha: the picture: taken back`. The start files print nothing about it.
+- **Picture, ended early** (TASKS item 427): the record says `intuence-kernel: alpha: the picture: taken back`. In a start with a window the start files say it too: "The test picture was ended early from the keyboard. That is no fault." It stands under the two results that say that nothing is wrong, and under no other, as the rows on a busy computer do. The last page comes only after the typing program, so somebody who closes the window there never sees its row.
 - **When it cannot go on:** the whole log takes the page's place, at today's size, once the reason is on the serial port. One case leaves page 1: a report that fails in its turn on a processor that has no number yet.
 - **What the log says of drawing** (the times and sections of the console's checks) is of memory in this version, and not of a screen.
 - **The limits** are in one file, `framekernel/src/alpha_limits.txt`, each with the rows of the requirements matrix it rests on and their states. `cargo xtask limits-gate`, part of `check`, fails when one of those states changes, until a person or a session has read the sentence again.

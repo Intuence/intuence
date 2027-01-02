@@ -80,7 +80,7 @@ const STATUS: [Own; 5] = [
     own!("Some keys did not arrive. The rest of what you typed is here."),
     own!("Some keys did not arrive."),
     own!("This page is full. Backspace makes room."),
-    own!("The number pad is off. Num Lock turns it on."),
+    own!("The number pad is off. Num Lock turns it on; on a Mac, the clear key."),
 ];
 
 /// The memory of a page, which the program gives.

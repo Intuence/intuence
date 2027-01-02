@@ -25,6 +25,8 @@ pub const ENTRY_RDI: u64 = DATA + 0x600;
 const FLAGS_ASKED: u32 = 0x3200;
 /// What those bits are for every program, whatever it asks for: IF set and level 0.
 pub const FLAGS_KEPT: u64 = 0x200;
+/// RFLAGS.AC, which the interpreter's step -15 sets and reports before it loads ES.
+pub const AC: u32 = 1 << 18;
 
 global_asm!(
     r#"
@@ -40,6 +42,8 @@ global_asm!(
     // a0 and then executes SFENCE, so its writes have reached the display, which is write-combining,
     // before its next step (ADR-0021 Amendment 1, the fence rule), -12 does that again and again, counting each time in the u64 at a3, and never ends, and
     // -13 jumps to a0. For the proof of sealed images: -14 calls a0, where there must be a `ret`.
+    // For the proof that there is no local descriptor table: -15 sets RFLAGS.AC, reports that bit
+    // as it is then, and loads the selector a0 into ES.
     // (-6 to -8 are the carried Rust interpreter's own.)
     .globl ipc_script_start
     .globl ipc_script_end
@@ -113,6 +117,8 @@ ipc_script_start:
     je .Lscript_jump
     cmp rax, -14
     je .Lscript_callee
+    cmp rax, -15
+    je .Lscript_load_es
     // -1: the end of the script.
     xor edi, edi
 .Lscript_exit:
@@ -168,6 +174,18 @@ ipc_script_start:
     jmp qword ptr [rbx + 16]
 .Lscript_callee:
     call qword ptr [rbx + 16]
+    jmp .Lscript_step
+.Lscript_load_es:
+    pushfq
+    or dword ptr [rsp], {AC}
+    popfq
+    pushfq
+    pop rdi
+    and edi, {AC}
+    mov eax, {DEBUG_REPORT}
+    syscall
+    mov eax, dword ptr [rbx + 16]
+    mov es, ax
     jmp .Lscript_step
 .Lscript_fault:
     ud2
@@ -649,6 +667,7 @@ ipc_entry_step_end:
     STACK_TOP = const STACK + PAGE,
     SPIN = const 30_000_000u32,
     FLAGS_ASKED = const FLAGS_ASKED,
+    AC = const AC,
 );
 
 // SAFETY: these symbols are defined by the `global_asm!` above, in the kernel's read-only

@@ -272,7 +272,12 @@ pub unsafe fn init_ap(tables: *mut CpuTables, index: CpuIndex, interrupt_stacks:
 }
 
 /// Writes the GDT and TSS in `tables`, with `interrupt_stacks` in the TSS (#DF, NMI and #MC in
-/// IST1–3, #DB in IST4), and loads them, the segment registers and the IDT.
+/// IST1–3, #DB in IST4), and loads them, the segment registers and the IDT. It leaves the processor
+/// without a local descriptor table.
+///
+/// Every processor comes through here before a program can run on it. So must each later way back into
+/// the kernel, such as waking from sleep. Whoever wants a local descriptor table one day needs a
+/// decision record first.
 ///
 /// # Safety
 ///
@@ -320,7 +325,10 @@ unsafe fn load_tables(tables: *mut CpuTables, index: CpuIndex, interrupt_stacks:
     // SAFETY: `gdt_ptr` describes the fully written GDT above. After `lgdt`, CS is reloaded
     // with a far return to the next instruction and the data segments with the kernel data
     // selector, so no register keeps a selector into an older GDT. `ltr` loads the TSS
-    // descriptor written above (type "available"). Interrupts stay disabled throughout.
+    // descriptor written above (type "available"). `lldt` with the null selector reads no table and
+    // raises no fault at CPL 0: LDTR keeps no selector into an older GDT either, and names no table,
+    // so a program's selector into one is a general protection fault (Intel SDM Vol. 2A, LLDT; AMD APM
+    // Vol. 2 §4.6.3). Interrupts stay disabled throughout.
     unsafe {
         asm!(
             "lgdt [{gdt}]",
@@ -337,10 +345,12 @@ unsafe fn load_tables(tables: *mut CpuTables, index: CpuIndex, interrupt_stacks:
             "mov gs, {data:x}",
             "mov ss, {data:x}",
             "ltr {tss:x}",
+            "lldt {null:x}",
             gdt = in(reg) &raw const gdt_ptr,
             code = in(reg) u64::from(KERNEL_CODE),
             data = in(reg) u64::from(KERNEL_DATA),
             tss = in(reg) u64::from(TSS),
+            null = in(reg) 0_u64,
             // Written before the last input is read: it must not share a register with one.
             tmp = out(reg) _,
         );

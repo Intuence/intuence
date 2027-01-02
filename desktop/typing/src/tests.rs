@@ -42,7 +42,7 @@ const ASKS: &str = "Press Esc again to end. Your words will be gone. To go on, k
 const LOST_AND_HERE: &str = "Some keys did not arrive. The rest of what you typed is here.";
 const LOST: &str = "Some keys did not arrive.";
 const FULL: &str = "This page is full. Backspace makes room.";
-const PAD: &str = "The number pad is off. Num Lock turns it on.";
+const PAD: &str = "The number pad is off. Num Lock turns it on; on a Mac, the clear key.";
 const NOTHING: &str = "";
 
 /// What brings each line of the status: the question, lost keys, a pad that is off, a full page.

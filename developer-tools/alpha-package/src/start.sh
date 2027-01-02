@@ -714,12 +714,16 @@ unfinished() {
     "yes "*)
         say "" "There is no result, because the window closed before it came." \
             "If you closed it to leave, nothing is wrong."
+        # What to do after these keys is advice, so a file that was changed does not say that (TASKS item 425).
+        say "Ctrl, Alt and Delete can restart the simulated computer, and the window closes."
         if [ ! -s @LOG@ ]; then
-            advice "It had written no record yet. If it closed by itself, or had shown nothing" \
+            advice "If you pressed them, please start it again." \
+                "It had written no record yet. If it closed by itself, or had shown nothing" \
                 "for @QUIET_WORDS@, please start it again: each start is a new one." \
                 "If that happens again, please report it. START-HERE.txt says how."
         else
-            advice "Did it close by itself, had no new dot come for @QUIET_WORDS@, or had its page" \
+            advice "If you pressed them, please start it again." \
+                "Did it close by itself, had no new dot come for @QUIET_WORDS@, or had its page" \
                 "given way to small technical lines? Then please keep @LOG@, which" \
                 "says how far it came, and try again: each start is a new one." \
                 "If that happens again, please report it. START-HERE.txt says how."
@@ -995,6 +999,12 @@ if finished; then
         ! recorded '@LATE@' ||
             say "  Your computer was probably busy or slow, so some checks took longer." \
                 "  That is no fault."
+        # Somebody ended the test picture from the keyboard, which is no fault either (TASKS item 425). The last page says
+        # so too, but it comes behind the typing program, where a person may have closed the window. That line of the
+        # record's counts as a whole, and before the checks' last line alone. Without a window nobody can have done it.
+        if [ $window = yes ] && each_before '@PICTURE@' | LC_ALL=C grep -q -x -F '@TAKEN_BACK@'; then
+            say "  The test picture was ended early from the keyboard. That is no fault."
+        fi
         ;;
     esac
     # What became of the program that a person types into. It runs behind the checks' last line, so the result says nothing

@@ -77,6 +77,7 @@
 //!   keyboard's core, with the resynchronisation after a lost byte (ADR-0022 I5);
 //! - [`klog`]: a bounded kernel log ring (level + inline message, drop-oldest);
 //! - [`linequeue`]: the bounded text queue behind each of the console's two sinks;
+//! - [`local_table`]: what the case of "IPC and handles" on the local descriptor table goes by;
 //! - [`net`]: Ethernet/IPv4/ICMP/ARP headers and the Internet checksum;
 //! - [`numa`]: a locality map (CPU/address → node, nearest-node order) from the SRAT/SLIT;
 //! - [`intuencefs`]: a read-only IntuenceFS on-disk parser and image builder (ADR-0006,
@@ -188,6 +189,7 @@ pub mod keystroke;
 pub mod klog;
 pub mod lending;
 pub mod linequeue;
+pub mod local_table;
 pub mod mapping;
 pub mod net;
 pub mod numa;

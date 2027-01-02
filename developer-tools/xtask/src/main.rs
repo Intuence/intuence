@@ -3675,7 +3675,7 @@ fn boot_scenario_markers(machine: &Machine, settings: &Settings) -> Scenario {
             " ms, timed out false".into(),
         ])
         // M4's first slice (ADR-0005 P1–P5, P8, P9): system calls between ring-3 processes.
-        .chain(ipc_markers(machine.named(0), target.clone()))
+        .chain(ipc_markers(cpus, machine.named(0), target.clone()))
         .chain(object_markers(&target))
         .chain(address_space_markers(cpus))
         .chain(identity_markers())
@@ -6195,7 +6195,7 @@ fn stack_markers(machine: &Machine) -> Vec<String> {
     markers
 }
 
-fn ipc_markers(boot: String, far: String) -> Vec<String> {
+fn ipc_markers(cpus: u32, boot: String, far: String) -> Vec<String> {
     let mut markers = vec![
         format!(
             "intuence-kernel: ipc: ping-pong: two ring-3 processes on {boot} and {far} exchanged 1000 messages each way, every one checked in ring 3"
@@ -6257,6 +6257,10 @@ fn ipc_markers(boot: String, far: String) -> Vec<String> {
         "intuence-kernel: ipc: a program's flags were as expected (3)".into(),
         "intuence-kernel: ipc: a program that set TF and ran INT1 ended by #DB: true; #DB at its own entry: ".into(),
         "intuence-kernel: ipc: a program's flags were as expected (5)".into(),
+        // TASKS item 487: a selector of a local descriptor table, tried on every processor.
+        format!(
+            "intuence-kernel: ipc: local descriptor table: programs that loaded ES with 0x7, its first entry, and with 0x1007, for a data descriptor of their own, ended by vector 13 with error codes 0x4 and 0x1004 on {cpus} of {cpus} processors"
+        ),
         "intuence-kernel: ipc: a fault inside a user copy comes back as a failed copy, not a dead kernel: 1 fault recovered".into(),
         "intuence-kernel: ipc: every process's memory, handles, channels and queued messages are gone: heap ".into(),
         "; threads run before their state existed: 0".into(),

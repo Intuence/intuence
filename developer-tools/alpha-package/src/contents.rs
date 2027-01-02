@@ -334,6 +334,8 @@ mod tests {
                 verdict: "result: ".into(),
                 last_line: "the end".into(),
                 late: "came late".into(),
+                picture: "picture: ".into(),
+                taken_back: "taken back".into(),
                 timer_wrong: ": the timer is wrong".into(),
                 too_little: "too little memory: ".into(),
                 too_little_at_most: " MiB at most, and the checks need ".into(),

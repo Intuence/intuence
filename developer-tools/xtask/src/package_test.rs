@@ -306,10 +306,17 @@ const SPECIAL_CUT: &str = "a & b | c < d > e ^ f % g ! h, and \"on\": i \u{a7} &
 /// ends, and the one character, U+009B, that does what ESC and "[" do.
 const UNPRINTABLE: &str = "\u{1b}[2J \u{1b}]0;t\u{7} \u{9b}2J \t \u{a7} \u{7f}";
 
-/// [`SPECIAL_EVERY`] with [`UNPRINTABLE`] after it, as a line of the record has it: both start files say every value of
-/// the record's in printable characters (TASKS items 385, 390 and 392).
-fn special_every() -> String {
-    format!("{SPECIAL_EVERY} {UNPRINTABLE}")
+/// What the tests plant before the special characters, with a space after it: an escape with CSI; one with OSC, which a
+/// BEL ends; the one character, U+009B, that does what ESC and "[" do; and a section sign, whose bytes are above 0x7F
+/// (TASKS item 390, for SF-47).
+const AT_THE_FRONT: &str = "\u{1b}[m\u{1b}]0;\u{7}\u{9b}\u{a7} ";
+
+/// [`SPECIAL_EVERY`] with [`UNPRINTABLE`] after it, as a line of the record has it, and with `front` before it, which is
+/// [`AT_THE_FRONT`] or nothing (TASKS items 385, 390 and 392). A row that says the whole of it says both. One that
+/// `start.cmd` ends at the first backquote, or that either start file cuts, says only what is in front, so it shows the
+/// filter on its beginning alone.
+fn special_every(front: &str) -> String {
+    format!("{front}{SPECIAL_EVERY} {UNPRINTABLE}")
 }
 
 /// The bytes of `said` that are neither printable ASCII nor a line's end, LF or CR LF: a terminal could act on one, so a
@@ -590,10 +597,10 @@ struct PlantedRecord {
 }
 
 /// `line` as the start files say a stop's line: whole up to [`FAULT_WIDTH`] characters, and longer ones cut to 3 fewer,
-/// with "...".
+/// with "...". A host test also cuts a text that no filter has seen, so the cut is never inside a character.
 fn fault_cut(line: &str) -> String {
     if line.len() > FAULT_WIDTH {
-        format!("{}...", &line[..FAULT_WIDTH - 3])
+        format!("{}...", &line[..line.floor_char_boundary(FAULT_WIDTH - 3)])
     } else {
         line.into()
     }
@@ -605,17 +612,46 @@ fn fault_cut(line: &str) -> String {
 /// the firmware's alone, and one with nothing in it (TASKS item 424). Last, a stop after the checks had finished, a second
 /// result after their last line, each way round, and two refusals of the loader's with its closing line (TASKS item 428).
 /// And a result that asks for a new start, with the keyboard's check and another one not checked (TASKS item 429).
-/// Each row is the start file's own on this computer: `start.cmd`'s on Windows, whose `:strip_end` keeps what
-/// comes before the first backquote, and `start.sh`'s elsewhere; each said in printable characters ([`as_said`]) on the
-/// code page this computer has ([`code_page`]).
+/// Each row is as this computer's start file says it: `start.cmd` on Windows, and `start.sh` elsewhere; in printable
+/// characters ([`as_said`]) on the code page this computer has ([`code_page`]).
 fn planted_records() -> Vec<PlantedRecord> {
-    let texts = package::texts();
-    let stops = package::STOPS;
-    let every = special_every();
-    let s = every.as_str();
-    let windows = cfg!(windows);
     let per_character = code_page() == Some(65001);
     let shown = |text: &str| as_said(text, per_character);
+    planted_for(cfg!(windows), &shown, AT_THE_FRONT)
+}
+
+/// The starts of [`records_with`] whose row is cut before the characters outside printable ASCII at the end of the text.
+/// Others in front would take the place of special ones there. So each is made as it is, and once more with
+/// [`AT_THE_FRONT`], with "a" behind its number (TASKS item 390).
+const CUT_SHORT: &[&str] = &["8", "9", "10", "11", "19", "20", "26"];
+
+/// The starts of [`planted_records`], as one start file says their rows: `start.cmd` if `windows`, and `start.sh` if not.
+/// `shown` is what becomes of a text of the record's in a row. `front` stands before the special characters in every start
+/// but [`CUT_SHORT`]'s own seven, which have nothing there. So a host test can judge the rows of both start files, and
+/// compare them with those that no filter has seen: `each_row_that_says_the_record_s_text_shows_the_filter` holds which
+/// starts show a broken filter, and names each that does not, with its reason (TASKS item 390).
+fn planted_for(windows: bool, shown: &dyn Fn(&str) -> String, front: &str) -> Vec<PlantedRecord> {
+    let as_they_are = records_with(windows, shown, "");
+    let in_front = records_with(windows, shown, front);
+    let mut starts = Vec::new();
+    for (start, mut again) in as_they_are.into_iter().zip(in_front) {
+        if CUT_SHORT.contains(&start.number.as_str()) {
+            again.number.push('a');
+            again.what += ", with others in front that are no printable ASCII";
+            starts.push(start);
+        }
+        starts.push(again);
+    }
+    starts
+}
+
+/// The table behind [`planted_for`], each start once. On `start.cmd`, `:strip_end` keeps what comes before the first
+/// backquote.
+fn records_with(windows: bool, shown: &dyn Fn(&str) -> String, front: &str) -> Vec<PlantedRecord> {
+    let texts = package::texts();
+    let stops = package::STOPS;
+    let every = special_every(front);
+    let s = every.as_str();
     let record = |lines: &[String]| -> String {
         std::iter::once(format!("{}firmware", stops.loader_prefix))
             .chain(lines.iter().cloned())
@@ -1009,10 +1045,13 @@ fn planted_records() -> Vec<PlantedRecord> {
         nothing_ours(
             "28",
             "a record of the loader's lines alone, with the special characters of sh and cmd.exe",
-            format!("{0}firmware\r\n{0}{SPECIAL}\r\n", stops.loader_prefix),
+            format!(
+                "{0}firmware\r\n{0}{front}{SPECIAL}\r\n",
+                stops.loader_prefix
+            ),
             format!(
                 "\nIt ended before {name} had finished: nothing new came in its\nrecord, {LOG}, for {QUIET_MINUTES} minutes, so the start file ended it.\nThe last line it wrote there was:\n  {}\nPlease keep ",
-                fault_cut(&shown(&format!("{}{SPECIAL}", stops.loader_prefix)))
+                fault_cut(&shown(&format!("{}{front}{SPECIAL}", stops.loader_prefix)))
             ),
         ),
         // Keys kept coming, and the start has no window: it asks for a report where the system asks for a new start
@@ -2154,16 +2193,18 @@ impl Tester<'_> {
             .stderr(errors)
             .spawn()
             .map_err(|e| format!("cannot start the package: {e}"))?;
+        let began = Instant::now();
         Ok(Start {
             pid: child.id(),
             running: Some(Running::new(child, shown)),
             over: None,
             said: self.said.clone(),
             record,
-            began: Instant::now(),
+            began,
             since: turns::now(),
             until: self.settings.boot_timeout(),
             qemus: Vec::new(),
+            computer: this_computer::Watch::since(began),
         })
     }
 
@@ -3655,7 +3696,8 @@ impl Tester<'_> {
     ///
     /// The real QEMU fails here at once, since the start file gives it a firmware file that is not there, and its error
     /// has that file's name. The controls: the filter, or on Windows the question, taken out, which must let the byte
-    /// through; the filter taken out for a line of the record; and a firmware file in the person's home folder, as the
+    /// through; the filter taken out for the record's last line, and for a panic's row, whose record is start 8a's of
+    /// [`planted_records`]; and a firmware file in the person's home folder, as the
     /// start files named it before, which must be found in what a report could carry.
     fn says_a_failed_qemu_s_words_safely(&self) -> Result {
         const FAILED: &str = "QEMU stopped with an error. It said:\n";
@@ -3729,7 +3771,27 @@ impl Tester<'_> {
             return Err(format!("{what}: no ESC came, so the check would miss one"));
         }
 
-        // The third: a firmware file in the person's home folder.
+        // The third: the same for a stop's row, which says only the beginning of a panic's words. The record is the
+        // table's own, so this fails too if the bytes there stand behind the row's cut (TASKS item 390).
+        let panic = planted_records()
+            .into_iter()
+            .find(|planted| planted.number == "8a")
+            .ok_or("the planted records have no start 8a")?;
+        let mut changes = quiet_record(START_FILE, panic.quiet);
+        changes.extend(without_filter(START_FILE));
+        let what = "the control: a panic's words with ESC, and no filter";
+        let (words, _) = self.ends_with_record(what, &panic.record, &changes)?;
+        let row = words
+            .lines()
+            .find(|line| line.starts_with("  panic: "))
+            .ok_or_else(|| format!("{what}: the panic's row did not come"))?;
+        if !row.contains('\u{1b}') {
+            return Err(format!(
+                "{what}: its row came without ESC, so the check would miss one"
+            ));
+        }
+
+        // The fourth: a firmware file in the person's home folder.
         let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
         let home = env::var(name).map_err(|e| format!("{name}: {e}"))?;
         let at_home = Path::new(&home).join("package-test-none.fd");
@@ -3746,7 +3808,7 @@ impl Tester<'_> {
             return Err(format!("{what}: the start file did not say it as \"~\""));
         }
         println!(
-            "xtask: package-test: QEMU's words after a failure: no byte that acts on a terminal was said, and its words on a file that it could not open named no folder of this computer's; three controls were caught"
+            "xtask: package-test: QEMU's words after a failure: no byte that acts on a terminal was said, and its words on a file that it could not open named no folder of this computer's; four controls were caught, and without the filter ESC came through in a panic's row"
         );
         Ok(())
     }
@@ -4006,6 +4068,8 @@ struct Start {
     until: Duration,
     /// Each QEMU that was seen beneath it: its number and its command line.
     qemus: Vec<(u32, String)>,
+    /// How late this computer is while the start runs (TASKS item 460). Nothing is judged by it.
+    computer: this_computer::Watch,
 }
 
 impl Start {
@@ -4049,6 +4113,7 @@ impl Start {
                 && let Some(running) = self.running.take()
             {
                 drop(running.release());
+                self.computer.stop();
             }
         }
         Ok(self.over)
@@ -4238,14 +4303,20 @@ impl Start {
             Some(Err(left)) => format!("{error}; and {left}"),
             _ => error,
         };
+        eprintln!("{}", self.said_in_full());
+        error
+    }
+
+    /// All that was said in this start, and how late this computer was while it ran (TASKS item 460).
+    fn said_in_full(&mut self) -> String {
+        let computer = self.computer.line().unwrap_or_default();
         let qemu = self.record.with_file_name(RUN_FOLDER).join("qemu-said.txt");
-        eprintln!(
-            "--- the start file ---\n{}\n--- the record ---\n{}\n--- QEMU ---\n{}",
+        format!(
+            "--- the start file ---\n{}\n--- the record ---\n{}\n--- this computer ---\n{computer}\n--- QEMU ---\n{}",
             self.words(),
             self.log(),
             fs::read_to_string(qemu).unwrap_or_default()
-        );
-        error
+        )
     }
 }
 
@@ -5041,6 +5112,8 @@ mod paths;
 #[cfg(any(unix, test))]
 mod refusal_picture;
 
+mod this_computer;
+
 /// Its starts run on Windows alone too, and its table and its judge are tested on every system.
 #[cfg(any(windows, test))]
 mod typing_records;
@@ -5510,6 +5583,49 @@ mod tests {
         assert_eq!(chosen(&own).unwrap().accel, Accel::Kvm);
     }
 
+    /// TASKS item 460: what is printed of a refused start says behind its record how late this computer was. How late is
+    /// not asked here. The start is made up: it never ran, and has only what its two files say.
+    #[test]
+    fn a_refused_start_says_how_late_this_computer_was() {
+        let folder = env::temp_dir().join(format!("a refused start {}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        let (said, record) = (folder.join("said.txt"), folder.join(LOG));
+        fs::write(
+            &said,
+            "QEMU: 11.2.0. Intuence Operating System was tested with it.\nProcessor: QEMU's software processor, which is slower.\n",
+        )
+        .unwrap();
+        fs::write(&record, "the record's last line\n").unwrap();
+        let began = Instant::now();
+        let mut start = Start {
+            pid: 0,
+            running: None,
+            over: None,
+            said,
+            record,
+            began,
+            since: 0,
+            until: Duration::ZERO,
+            qemus: Vec::new(),
+            computer: this_computer::Watch::since(began),
+        };
+        let said = start.said_in_full();
+        fs::remove_dir_all(&folder).unwrap();
+        let (before, behind) = said.split_once("\n--- this computer ---\n").unwrap();
+        assert!(
+            before.trim_end().ends_with("the record's last line"),
+            "{said}"
+        );
+        assert!(
+            behind.starts_with("xtask: package-test: this computer"),
+            "{said}"
+        );
+        assert!(
+            behind.contains("nothing is judged by it (TASKS item 460)\n--- QEMU ---\n"),
+            "{said}"
+        );
+    }
+
     /// The start files look for the end of the kernel's own line that refuses its timer, and so does every boot that
     /// `cargo xtask` judges (TASKS item 269).
     #[test]
@@ -5784,7 +5900,151 @@ mod tests {
         assert_eq!(unprintable(b"\x1b[2J\0\t\n\x7f\x9b"), b"\x1b\0\t\x7f\x9b");
         assert_eq!(unprintable("\u{a7}".as_bytes()), [0xc2, 0xa7]);
         // Each of what the starts plant has bytes that are found, ESC first.
-        assert_eq!(unprintable(special_every().as_bytes()).first(), Some(&0x1b));
+        for front in ["", AT_THE_FRONT] {
+            let planted = special_every(front);
+            assert_eq!(unprintable(planted.as_bytes()).first(), Some(&0x1b));
+        }
+    }
+
+    /// The starts of [`planted_records`] whose rows say text of the record's that has characters outside printable ASCII,
+    /// each with the number of its rows that do.
+    const SHOWS_THE_FILTER: &[(&str, usize)] = &[
+        ("1", 7),
+        ("2", 1),
+        ("3", 1),
+        ("4", 1),
+        ("6", 1),
+        ("7", 1),
+        ("8a", 1),
+        ("9a", 1),
+        ("10a", 1),
+        ("11a", 1),
+        ("13", 1),
+        ("15", 1),
+        ("19a", 1),
+        ("20a", 1),
+        ("26a", 1),
+        ("28", 1),
+    ];
+
+    /// The other starts, none of whose rows does, each with the reason.
+    const LEFT_OUT: &[(&str, &str)] = &[
+        (
+            "5",
+            "it names a feature of the processor, in the start file's own words",
+        ),
+        ("8", "its row ends before them, and 8a has them in front"),
+        ("9", "its row ends before them, and 9a has them in front"),
+        ("10", "its row ends before them, and 10a has them in front"),
+        ("11", "its row ends before them, and 11a has them in front"),
+        (
+            "12",
+            "its line is printable and has to come out unchanged; 13, 15 and 28 go the same way",
+        ),
+        ("14", "it says two figures of the line, as digits"),
+        ("16", "it says two figures of the line, as digits"),
+        ("17", "its line has no figures that it could say"),
+        ("18", "its line has no figures that it could say"),
+        ("19", "its row ends before them, and 19a has them in front"),
+        ("20", "its row ends before them, and 20a has them in front"),
+        ("21", "it says nothing of the firmware's"),
+        ("22", "its record has nothing in it"),
+        ("23", "it says the start file's own words alone"),
+        ("24", "its result has to be a sentence of the system's"),
+        ("25", "its result has to be a sentence of the system's"),
+        ("26", "its row ends before them, and 26a has them in front"),
+        ("27", "it says the start file's own words alone"),
+        ("29", "its record has the system's own words alone"),
+    ];
+
+    /// The numbers of the starts that break a rule of `each_row_that_says_the_record_s_text_shows_the_filter`, for the
+    /// start file and the code page that `windows` and `per_character` name, with `front` before the planted text. First,
+    /// those of which more or fewer rows than [`SHOWS_THE_FILTER`] says differ from what a start file whose filter does
+    /// nothing would say; none may in one that is left out. Then those of which such a row lacks a part of
+    /// [`AT_THE_FRONT`], but for 13 and 15, which have other characters. Last, those on neither list, or on both.
+    fn starts_refused(windows: bool, per_character: bool, front: &str) -> [Vec<String>; 3] {
+        let piece = as_said(AT_THE_FRONT.trim_end(), per_character);
+        let filtered = |text: &str| as_said(text, per_character);
+        let starts = planted_for(windows, &filtered, front);
+        let without = planted_for(windows, &str::to_owned, front);
+        let mut refused = [Vec::new(), Vec::new(), Vec::new()];
+        for (start, open) in starts.iter().zip(&without) {
+            let number = start.number.as_str();
+            let shows = SHOWS_THE_FILTER.iter().find(|(name, _)| *name == number);
+            let left_out = LEFT_OUT.iter().any(|(name, _)| *name == number);
+            let wanted = match (shows, left_out) {
+                (Some((_, rows)), false) => *rows,
+                (None, true) => 0,
+                _ => {
+                    refused[2].push(number.to_owned());
+                    continue;
+                }
+            };
+            let rows: Vec<&String> = start
+                .rows
+                .iter()
+                .zip(&open.rows)
+                .filter(|(row, open)| row != open)
+                .map(|(row, _)| row)
+                .collect();
+            if rows.len() != wanted {
+                refused[0].push(number.to_owned());
+            } else if !["13", "15"].contains(&number)
+                && !rows.iter().all(|row| row.contains(&piece))
+            {
+                refused[1].push(number.to_owned());
+            }
+        }
+        refused
+    }
+
+    /// TASKS item 390 and SF-47: each row that says text of the record's says some of its characters outside printable
+    /// ASCII, so that `package-test` sees a filter that does nothing in each such start. It judges what the row says, and
+    /// not where the characters stand in the planted line: `start.cmd` ends some rows at the first backquote, and both
+    /// start files cut a stop's. The starts whose row ends before such characters stay beside those that have them in
+    /// front. The control is the planted text with such characters at its end alone, in all of them.
+    #[test]
+    fn each_row_that_says_the_record_s_text_shows_the_filter() {
+        let numbers = |starts: &[String]| {
+            if starts.is_empty() {
+                "none".to_owned()
+            } else {
+                starts.join(", ")
+            }
+        };
+        let mut wrong = Vec::new();
+        for (file, windows, per_character) in [
+            ("start.sh", false, false),
+            ("start.cmd", true, false),
+            ("start.cmd on code page 65001", true, true),
+        ] {
+            let refused = starts_refused(windows, per_character, AT_THE_FRONT);
+            if refused.iter().any(|starts| !starts.is_empty()) {
+                let [counted, in_part, unlisted] = refused.map(|starts| numbers(&starts));
+                wrong.push(format!(
+                    "{file}: more or fewer rows than the list says show a filter that does nothing in: {counted}; the piece is not whole in: {in_part}; on neither list, or on both: {unlisted}"
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert_eq!(
+            planted_records().len(),
+            SHOWS_THE_FILTER.len() + LEFT_OUT.len()
+        );
+        let [counted, ..] = starts_refused(false, false, "");
+        assert_eq!(
+            counted,
+            ["8a", "9a", "10a", "11a", "19a", "20a", "26a", "28"]
+        );
+        for per_character in [false, true] {
+            let [counted, ..] = starts_refused(true, per_character, "");
+            assert_eq!(
+                counted,
+                [
+                    "3", "4", "6", "7", "8a", "9a", "10a", "11a", "19a", "20a", "26a", "28"
+                ]
+            );
+        }
     }
 
     /// TASKS item 424: the ending of a start with too little memory is named by the system's last word on it, from its
@@ -6419,9 +6679,13 @@ mod tests {
         assert!(!one.contains("apart from the boot flow's"));
     }
 
+    /// What both start files say of a test picture that somebody ended from the keyboard (TASKS item 425).
+    const TAKEN_BACK_ROW: &str =
+        "  The test picture was ended early from the keyboard. That is no fault.";
+
     /// The rule of [`nobody_who_is_asked_to_report_hears_that_nothing_is_wrong`] for the start file `name` whose text is
     /// `text`: each of `refused` is in it once, as it is; and of its other lines outside comments, those with a calming
-    /// word are exactly three: the guard `asks`, and then the late timer's two rows, in their order.
+    /// word are exactly four: the guard `asks`, then the late timer's two rows, and then [`TAKEN_BACK_ROW`], in their order.
     fn calm_only_behind_the_result(
         name: &str,
         text: &str,
@@ -6450,8 +6714,11 @@ mod tests {
         let printed = printed.join("\n");
         let calm = calming(&printed);
         let (busy, no_fault) = SLOW.trim_end().split_once('\n').expect("two rows");
-        if matches!(calm.as_slice(), [first, one, two]
-            if first.trim() == asks && one.contains(busy) && two.contains(no_fault))
+        if matches!(calm.as_slice(), [first, one, two, three]
+            if first.trim() == asks
+                && one.contains(busy)
+                && two.contains(no_fault)
+                && three.contains(TAKEN_BACK_ROW))
         {
             Ok(())
         } else {
@@ -6460,8 +6727,10 @@ mod tests {
     }
 
     /// No start whose result is no good one says that nothing is wrong, on neither screen. Of everything that the start
-    /// files can print, one sentence says so (the other line with such a word prints nothing: it asks for the end of a
-    /// good result), and they say that one behind the result alone, where it is one of the two good ones (`a_late_timer_is_told_of_behind_the_result` in `alpha-package`). The last page says "expected" in prose only
+    /// files can print, two sentences say so (the other line with such a word prints nothing: it asks for the end of a
+    /// good result), and they say those two behind the result alone, where it is one of the two good ones: of a late timer
+    /// (`a_late_timer_is_told_of_behind_the_result` in `alpha-package`), and of a picture that somebody ended (TASKS item 425;
+    /// `a_picture_that_somebody_ended_is_no_fault_under_a_good_result_alone` there). The last page says "expected" in prose only
     /// where its result is one, and elsewhere only as a failed check's mark where the result asks for a report (owner
     /// item 500). The refused timer's lines (TASKS item 269), three rows of TASKS item 428, two of TASKS item 429 and three
     /// of TASKS item 444 are the only others, each one whole line matched exactly (owner item 499). Item 444's are about the
@@ -6565,6 +6834,7 @@ mod tests {
         let cmd = files.iter().find(|file| file.name == "start.cmd").unwrap();
         let cmd = String::from_utf8_lossy(&cmd.bytes).replace("\r\n", "\n");
         let guard = format!("{cmd_asks}\n");
+        let taken_back = format!("\nif defined taken_back echo {TAKEN_BACK_ROW}\n");
         let late: String = cmd
             .lines()
             .filter(|line| SLOW.lines().any(|row| line.contains(row)))
@@ -6575,6 +6845,26 @@ mod tests {
             (
                 "with the late rows where a start ended early",
                 cmd.replacen("\n:told_early\n", &format!("\n{late}:told_early\n"), 1),
+            ),
+            (
+                "without the picture's row (TASKS item 425)",
+                cmd.replacen(&taken_back, "\n", 1),
+            ),
+            (
+                "with the picture's row where a start ended early",
+                cmd.replacen(
+                    "\n:told_early\n",
+                    &format!("\necho {TAKEN_BACK_ROW}\n:told_early\n"),
+                    1,
+                ),
+            ),
+            (
+                "with the picture's row before its guard",
+                cmd.replacen(&taken_back, "\n", 1).replacen(
+                    &guard,
+                    &format!("echo {TAKEN_BACK_ROW}\n{guard}"),
+                    1,
+                ),
             ),
             (
                 "with its guard in the per cent form",

@@ -3237,6 +3237,20 @@ goto stopped
         text.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
+    /// TASKS item 425: whoever presses a Delete key that takes nothing away reads that it is no fault before the page for
+    /// testers asks for a report of keys that do nothing. And it says how to bring the window on a Mac right where it speaks
+    /// of a window that isn't seen.
+    #[test]
+    fn the_page_speaks_of_a_delete_key_before_it_asks_for_a_report() {
+        let page = text("START-HERE.txt");
+        for rows in [
+            "\n  Then start again: the next start is a new try.\n  If a Delete key does nothing, that is no fault. To take a letter away, use\n  the key at the end of the row of digits. It may say Backspace or Delete.\n  If your keys do nothing in the typing program, ",
+            " or on another desktop.\n     On a Mac, click its icon in the Dock.\n     To see it fill a Mac's screen, ",
+        ] {
+            assert_eq!(page.matches(rows).count(), 1, "{rows}");
+        }
+    }
+
     /// TASKS items 425 and 444: no text in the package tells a person to press Esc once at a page of the firmware's. One
     /// firmware's list goes on by that, and another one's setup page does not: the system never came (2027-01-01). What is
     /// right on both is to close the window and to start again, and that is what each text says.

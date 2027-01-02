@@ -48,6 +48,7 @@ How to start it
      press Enter. Change no setting of Windows for it.
   3. A window opens. Its first page says what happens next, and how to leave.
      If you do not see it, it may be behind other windows or on another desktop.
+     On a Mac, click its icon in the Dock.
      To see it fill a Mac's screen, close the window and start it again as in
      2, but type a space and --full-screen before you press Enter. It keeps
      its shape, so a wider screen, such as 16:9, shows black bands at the
@@ -116,6 +117,8 @@ If something goes wrong
   the full screen as in 3. Without a window, it ends by itself after @QUIET_WORDS@
   with nothing new in its record.
   Then start again: the next start is a new try.
+  If a Delete key does nothing, that is no fault. To take a letter away, use
+  the key at the end of the row of digits. It may say Backspace or Delete.
   If your keys do nothing in the typing program, click in QEMU's window and try
   again. If they still do nothing, the program has stopped answering. Closing
   QEMU's window is the way out. In a Mac's full screen, press Command and Tab

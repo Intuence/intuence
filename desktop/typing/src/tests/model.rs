@@ -97,7 +97,7 @@ impl Model {
         } else if full {
             "This page is full. Backspace makes room."
         } else if self.pad_is_off(now) {
-            "The number pad is off. Num Lock turns it on."
+            "The number pad is off. Num Lock turns it on; on a Mac, the clear key."
         } else {
             ""
         }

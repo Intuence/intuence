@@ -8,9 +8,11 @@
 //!
 //! **What it never does** (TASKS item 302's contract and its conditions C1 to C9):
 //!
-//! - It builds nothing: the operator runs `cargo xtask package`, and xtask never calls this tool.
-//! - It uses no crate but `std`, and no first-party one: QA never judges the package with the
-//!   package's own code, and it opens no VNBF code.
+//! - It builds nothing: the operator runs `cargo xtask package`. **xtask never runs this tool. Its `package-test`
+//!   borrows the search for what was typed** ([`typed_search::search`]), **and nothing else** (TASKS item 425).
+//! - It uses no crate but `std`, and no first-party one, and a test holds that by `Cargo.lock`: QA never judges the
+//!   package with the package's own code, and it opens no VNBF code. The build tool borrows from QA, and QA never
+//!   from the build tool.
 //! - It writes only in the folder it is given, which must lie outside every Git worktree (C7),
 //!   and in a temporary folder of its own.
 //! - It changes no setting of the computer (C2), and it signals only the process groups it
@@ -30,6 +32,8 @@
 //! the start file's `PATH` (`shim`).
 
 #![forbid(unsafe_code)]
+// Off macOS and Linux the tool does nothing (C8), and what only its starts use is used by nobody there.
+#![cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 
 use std::fmt;
 
@@ -39,7 +43,6 @@ pub mod letters;
 pub mod no_window;
 pub mod options;
 pub mod part;
-pub mod plant;
 pub mod ppm;
 pub mod printed;
 pub mod program_lines;
@@ -47,6 +50,8 @@ pub mod record;
 pub mod report;
 pub mod screens;
 pub mod typed_field;
+pub mod typed_numbers;
+pub mod typed_search;
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod events;
@@ -65,6 +70,8 @@ pub mod memory;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod monitor;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod plant;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod renamed;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod same_files;
@@ -81,15 +88,13 @@ pub mod status;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod system;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub mod typed_held;
+pub mod typed_files;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub mod typed_numbers;
+pub mod typed_held;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod typed_repeats;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod typed_rows;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-pub mod typed_search;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod typed_settle;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

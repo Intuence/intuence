@@ -20,9 +20,10 @@
 //! one in which its own word never stood on the program's page.
 
 use crate::report::Outcome;
-use crate::typed_search::{
-    Arrival, Look, Word, Written, judge, judge_with, open_finds, shows_nothing, tell,
+use crate::typed_files::{
+    Arrival, Look, Written, judge, judge_with, open_finds, shows_nothing, tell,
 };
+use crate::typed_search::Word;
 
 /// One start in which a word was typed. Two of them are always from one run of this tool, and so from one
 /// computer: a look has times that no other run can read.
@@ -147,7 +148,8 @@ fn unlike(first: &Start, second: &Start) -> Option<&'static str> {
 mod tests {
     use super::*;
     use crate::system;
-    use crate::typed_search::{Times, WORDS};
+    use crate::typed_files::Times;
+    use crate::typed_search::WORDS;
     use std::time::{Duration, Instant};
 
     /// Letters 1 to 4 of the first word, each among other signs.

@@ -117,7 +117,9 @@ pub struct Run {
     pub groups: Vec<Group>,
 }
 
-/// What the command line asks for.
+/// What the command line asks for. One value is made in each run, so its size costs nothing (on Windows a path is larger,
+/// and Clippy says so there).
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Options {
     /// Run groups of tests.

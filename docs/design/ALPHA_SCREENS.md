@@ -666,7 +666,7 @@ says how far it came, and try again: each start is a new one.
 If that happens again, please report it. START-HERE.txt says how.
 ````
 
-The third row and the fourth are for whoever pressed those keys before the system had the keyboard (TASKS item 425). A start file that was changed to give other memory says the third, and in place of all that follows how much it was started with (TASKS item 424).
+The third row and the fourth are for whoever pressed those keys before the system had the keyboard (TASKS item 425). The start file doesn't tell such a restart from a window that was closed, so the third row says "can". If somebody changed the start file to give other memory, the third row still comes. In place of the fourth and all behind it, the file then says how much memory it was started with, and asks for a new start with the unchanged file (TASKS item 424).
 
 Before there was a record, these take the place of the last four:
 

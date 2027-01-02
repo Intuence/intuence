@@ -345,12 +345,10 @@ unsafe fn load_tables(tables: *mut CpuTables, index: CpuIndex, interrupt_stacks:
             "mov gs, {data:x}",
             "mov ss, {data:x}",
             "ltr {tss:x}",
-            "lldt {null:x}",
             gdt = in(reg) &raw const gdt_ptr,
             code = in(reg) u64::from(KERNEL_CODE),
             data = in(reg) u64::from(KERNEL_DATA),
             tss = in(reg) u64::from(TSS),
-            null = in(reg) 0_u64,
             // Written before the last input is read: it must not share a register with one.
             tmp = out(reg) _,
         );

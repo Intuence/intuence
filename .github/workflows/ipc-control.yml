@@ -1,0 +1,59 @@
+# One kernel boot on a real processor, in which "IPC and handles" is meant to fail (TASKS item 487).
+#
+# ON A CONTROL BRANCH ALONE, never merged. A push to that branch starts it. Each job is meant to be red, in its last step
+# alone: a green one is the finding.
+#
+# GitHub doesn't let a job choose its processor, so there are six of them, for one of each maker. The first step says which
+# processor a job has. The boot is the one of ci.yml's step "The processor as it is, nothing masked".
+#
+# It publishes nothing and keeps nothing. It has no secret and only reads the repository.
+name: A control of one check
+
+on:
+  push:
+    branches: [ci-control/t487-tables-1]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipc-control
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  boot:
+    name: start ${{ matrix.start }} on a real CPU (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-26.04]
+        start: [1, 2, 3]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      INTUENCE_QEMU_ACCEL: kvm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # First, so the processor is on record even if something before the boot fails.
+      - name: Which processor is this?
+        env:
+          RUNNER_LABEL: ${{ matrix.runner }}
+        run: bash .github/ci/processor-report.sh
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Build QEMU
+        run: bash .github/ci/install-qemu.sh
+      - name: Let this job use KVM
+        run: bash .github/ci/enable-kvm.sh
+      - name: One kernel boot, with the processor as it is
+        env:
+          INTUENCE_QEMU_CPU: host
+          INTUENCE_QEMU_SMP: 4
+          INTUENCE_BOOT_TEST_ONLY: kernel boot
+        run: cargo --locked xtask boot-test

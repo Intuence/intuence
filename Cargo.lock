@@ -443,6 +443,7 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "alpha-package",
+ "alpha-qa",
  "framekernel",
  "intuence-acpi-tables",
  "intuence-aml",

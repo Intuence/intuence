@@ -1,9 +1,13 @@
-//! The program's three pages that a typed start waits for ([`Moment`]), drawn here as the program draws them (TASKS item
+//! The program's four pages that a typed start waits for ([`Moment`]), drawn here as the program draws them (TASKS item
 //! 444): by its own rules (`desktop/typing`), Intuence UI's controls and the release's font, into memory. There is no
 //! kernel, no screen and no clock around them.
 //!
 //! The program has the same parts and shows its picture through the lent screen. So a page that is right here and wrong on
 //! the screen is a fault of the way there: the loan, the keys, the copy to the screen or the program's own memory.
+//!
+//! **A page that is wrong in both passes here,** and `package-test` can't see it: a fault in the program's own rules, in the
+//! controls or in the font is in both pictures. So each of the four was read as a picture, and a host test holds them by
+//! their hashes (`the_four_pages_are_the_pictures_that_were_read`). That test sees such a fault, and not a start.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -12,11 +16,11 @@ use intuence_controls::{
     Direction, Event, FieldMemory, FontEngine, Input, MemoryLayer, Refused, Scale, What,
 };
 use intuence_font::Font;
-use intuence_keys::{ESCAPE, Key, Stroke, Types, US};
+use intuence_keys::{BACKSPACE, ESCAPE, Key, LEFT_SHIFT, Stroke, Types, US};
 use intuence_typing_rules::{LINES, Memory, PAGE_BYTES, Page};
 use intuence_typography::{DrawingRoom, Line, Room};
 
-use super::{Moment, WORD};
+use super::{LINE, Moment, WORD};
 use crate::{Result, read_file, repo_root};
 
 /// The release's font, from the repository's root. The program carries these bytes, and nothing changes them (owner item
@@ -90,31 +94,42 @@ fn input(moment: Moment, (width, height): (i32, i32)) -> Result<Vec<Input>> {
         }),
         other(What::KeyboardGained),
     ];
-    let pressed = |usage| Input::Key {
+    let pressed = |(usage, modifiers)| Input::Key {
         time: 0,
         key: Key {
             usage,
             stroke: Stroke::Pressed,
-            modifiers: 0,
+            modifiers,
         },
         keys_lost: false,
     };
     if moment != Moment::Empty {
-        for letter in WORD.chars() {
-            let types =
-                |types: &Types| matches!(types, Types::Words(words) if words.chars().eq([letter]));
-            let row = US
-                .rows
-                .iter()
-                .find(|row| row.layers.first().is_some_and(types));
-            let row = row.ok_or_else(|| format!("no key types {letter:?} without Shift"))?;
-            input.push(pressed(row.usage));
+        for character in LINE.chars().chain(['\n']).chain(WORD.chars()) {
+            input.push(pressed(key_that_types(character)?));
         }
     }
+    if matches!(moment, Moment::Shorter | Moment::Question) {
+        input.push(pressed((BACKSPACE, 0)));
+    }
     if moment == Moment::Question {
-        input.push(pressed(ESCAPE));
+        input.push(pressed((ESCAPE, 0)));
     }
     Ok(input)
+}
+
+/// The key of the layout that types `character`, and the modifiers that are held with it: none if it can be, or else Shift.
+fn key_that_types(character: char) -> Result<(u16, u8)> {
+    let typed_on = |layer: usize| {
+        let types =
+            |types: &Types| matches!(types, Types::Words(words) if words.chars().eq([character]));
+        US.rows
+            .iter()
+            .find(|row| row.layers.get(layer).is_some_and(types))
+    };
+    let plain = typed_on(0).map(|row| (row.usage, 0));
+    plain
+        .or_else(|| typed_on(1).map(|row| (row.usage, LEFT_SHIFT)))
+        .ok_or_else(|| format!("no key types {character:?}, with Shift or without"))
 }
 
 #[cfg(test)]
@@ -124,17 +139,26 @@ mod tests {
     /// The screen of the package's machine, and the smallest that the pages take.
     const SIZE: (u32, u32) = (1_280, 800);
 
-    /// The three pages are three pictures, each the same every time. The word is only in the field, and the question only
-    /// in the row under it: what differs between two of them lies in rows of its own.
+    /// Every moment that the steps wait for.
+    const MOMENTS: [Moment; 4] = [
+        Moment::Empty,
+        Moment::Word,
+        Moment::Shorter,
+        Moment::Question,
+    ];
+
+    /// The four pages are four pictures, each the same every time. What is typed is only in the field, and the question only
+    /// in the row under it: what differs between two of them lies in rows of its own. The letter that Backspace takes back
+    /// stood in the field's second line, below the whole first one.
     #[test]
-    fn the_three_pages_are_three_pictures() {
+    fn the_four_pages_are_four_pictures() {
         let (width, height) = SIZE;
         let page = |moment| drawn(moment, width, height).unwrap();
-        let pages = [Moment::Empty, Moment::Word, Moment::Question].map(page);
+        let pages = MOMENTS.map(page);
         for page in &pages {
             assert_eq!(page.len(), 1_280 * 800);
         }
-        let [empty, word, question] = &pages;
+        let [empty, word, shorter, question] = &pages;
         let rows = |a: &[u32], b: &[u32]| -> Vec<usize> {
             let differ = a.chunks(1_280).zip(b.chunks(1_280)).enumerate();
             differ
@@ -142,15 +166,59 @@ mod tests {
                 .map(|(row, _)| row)
                 .collect()
         };
-        let (typed, asked) = (rows(empty, word), rows(word, question));
-        assert!(!typed.is_empty() && !asked.is_empty());
+        let (typed, taken, asked) = (
+            rows(empty, word),
+            rows(word, shorter),
+            rows(shorter, question),
+        );
+        assert!(!typed.is_empty() && !taken.is_empty() && !asked.is_empty());
+        assert!(typed.first() < taken.first(), "{typed:?} {taken:?}");
+        assert!(taken.last() <= typed.last(), "{typed:?} {taken:?}");
         assert!(typed.last() < asked.first(), "{typed:?} {asked:?}");
         // Drawn again from nothing, and not taken from those that are kept.
-        for (moment, page) in [Moment::Empty, Moment::Word, Moment::Question]
-            .into_iter()
-            .zip(&pages)
-        {
+        for (moment, page) in MOMENTS.into_iter().zip(&pages) {
             assert_eq!(&draw(moment, width, height).unwrap(), page, "{moment:?}");
+        }
+    }
+
+    /// Every page that a start waits for, as it was read on 2027-01-01 and 2027-01-02 by two AI sessions, each alone, and by no
+    /// person: every line, letter by letter, with the cursor's place. Each picture is held by the SHA-256 of the binary PPM that
+    /// it makes. A page that differs in one point isn't the one that was read: whoever changes the page, its words or the font
+    /// has these four read again, and puts the new ones here with the date.
+    ///
+    /// **Nothing else of this tool stands behind a fault in the program's own library,** since the pages are drawn with it.
+    /// Before the picture of the whole line was held here, a library that dropped the third letter would have passed every start.
+    #[test]
+    fn the_four_pages_are_the_pictures_that_were_read() {
+        let read = [
+            (
+                Moment::Empty,
+                "91a3d2e6c305b457c8be28e32a8544639ba1aa9c03309fbc2e7ae8abfc3ec36e",
+            ),
+            (
+                Moment::Word,
+                "f4dc5ea66db9af6ebe1f14f34f9b8ec47d5d48fad15e2fe7aa562543db510478",
+            ),
+            (
+                Moment::Shorter,
+                "80431f701b6846075a6fe76f707a4df0e256c6f325c19ffc296bd2c62e065390",
+            ),
+            (
+                Moment::Question,
+                "c928a00a139cd9c35eb4cdb247f99c70b0a705e189d048201b4b7c16c0361e7e",
+            ),
+        ];
+        assert_eq!(read.map(|(moment, _)| moment), MOMENTS);
+        for (moment, read) in read {
+            let mut picture = b"P6\n1280 800\n255\n".to_vec();
+            for pixel in drawn(moment, SIZE.0, SIZE.1).unwrap() {
+                picture.extend_from_slice(&pixel.to_be_bytes()[1..]);
+            }
+            assert_eq!(
+                alpha_package::manifest::sha256(&picture),
+                read,
+                "{moment:?}"
+            );
         }
     }
 
@@ -164,24 +232,46 @@ mod tests {
         }
     }
 
-    /// Each letter of the word has a key of its own, and the last key of the question is Esc.
+    /// Each letter has the key that USB's tables give it, the line's first one with Shift. Enter stands between the line and
+    /// the word, and behind them come Backspace and Esc.
     #[test]
-    fn the_keys_are_the_words_and_esc() {
-        let keys = |moment| -> Vec<u16> {
+    fn the_keys_are_the_line_s_the_word_s_backspace_and_esc() {
+        let keys = |moment| -> Vec<(u16, u8)> {
             let input = input(moment, (1_280, 800)).unwrap();
             let usage = |one: &Input| match one {
-                Input::Key { key, .. } => Some(key.usage),
+                Input::Key { key, .. } => Some((key.usage, key.modifiers)),
                 Input::Other(_) => None,
             };
             input.iter().filter_map(usage).collect()
         };
         assert_eq!(keys(Moment::Empty), []);
-        // The keyboard page of USB's usage tables: a letter's place in the alphabet, and 4 more.
-        let word: Vec<u16> = WORD
-            .bytes()
-            .map(|byte| u16::from(byte - b'a') + 4)
-            .collect();
-        assert_eq!(keys(Moment::Word), word);
-        assert_eq!(keys(Moment::Question), [word, vec![ESCAPE]].concat());
+        // The keyboard page of USB's usage tables: a letter's place in the alphabet, and 4 more; the digits from 0x1E on for
+        // 1; and Enter, the space and the comma.
+        let usage = |byte: u8| match byte {
+            b'a'..=b'z' => u16::from(byte - b'a') + 4,
+            b'1'..=b'9' => u16::from(byte - b'1') + 0x1E,
+            b'\n' => 0x28,
+            b' ' => 0x2C,
+            b',' => 0x36,
+            _ => panic!("{byte}"),
+        };
+        let mut typed = vec![(usage(b'h'), LEFT_SHIFT)];
+        let rest = format!("{}\n{WORD}", LINE.strip_prefix('H').unwrap());
+        typed.extend(rest.bytes().map(|byte| (usage(byte), 0)));
+        assert_eq!(typed.len(), LINE.len() + 1 + WORD.len());
+        assert_eq!(keys(Moment::Word), typed);
+        typed.push((BACKSPACE, 0));
+        assert_eq!(keys(Moment::Shorter), typed);
+        typed.push((ESCAPE, 0));
+        assert_eq!(keys(Moment::Question), typed);
+    }
+
+    /// A character that no key of the layout types is refused by its name.
+    #[test]
+    fn a_character_without_a_key_is_refused() {
+        assert_eq!(key_that_types('a'), Ok((0x04, 0)));
+        assert_eq!(key_that_types('A'), Ok((0x04, LEFT_SHIFT)));
+        let refused = key_that_types('\u{0C05}').unwrap_err();
+        assert!(refused.starts_with("no key types "), "{refused}");
     }
 }

@@ -3174,8 +3174,9 @@ impl Tester<'_> {
     }
 
     /// TASKS item 444: somebody types into the program that starts behind the checks, in a start with a window, by the
-    /// start file and the real QEMU. The steps are [`typed_start`]'s: a word, Esc, and Esc once more at the question, each
-    /// once the screen is the page that the program has to show. Then the last page comes back, and the window is closed.
+    /// start file and the real QEMU. The steps are [`typed_start`]'s, as QA's row T1 has them: a line, Enter, a word and
+    /// Backspace, then Esc, and Esc once more when the question has stood for a second, each once the screen is the page
+    /// that the program has to show. Then the last page comes back, and the window is closed.
     /// The start gives the good result with its status, and says nothing about the program, which ended as it should. The
     /// record is held to the program's three lines, and what was typed stands nowhere in it. The window is the stand-in's,
     /// as in [`Tester::holds_a_refusal_in_a_window`], and on Windows, where that can't run, the start file's own QEMU has
@@ -3186,7 +3187,7 @@ impl Tester<'_> {
         );
         self.typed_start()?;
         println!(
-            "xtask: package-test: in a window, typed into: the program showed the word and its question, and ended at the second Esc; the last page came back, and what was typed stands nowhere in the record"
+            "xtask: package-test: in a window, typed into: the program showed the line and the word, the word without the letter that Backspace took back, and its question, and ended at the second Esc; the last page came back, and what was typed stands nowhere in the record"
         );
         Ok(())
     }
@@ -3231,14 +3232,14 @@ impl Tester<'_> {
             start: &mut *start,
             began: Instant::now(),
         };
-        typed_start::type_into(&mut machine, typed_start::By::PACKAGE)?;
+        typed_start::type_into(&mut machine, typed_start::By::TESTER)?;
         let log = start.log();
         let last = monitor.picture(&picture, &|image| alpha::shows_last(image, &log))?;
         alpha::shows_last(&last, &log)?;
         monitor.end()?;
         let status = start.ends_soon("QEMU ended on \"quit\"")?;
         let finished = self.whole(start, status)?;
-        typed_start::check(&finished.log, typed_start::By::PACKAGE)?;
+        typed_start::check(&finished.log, typed_start::By::TESTER)?;
         // Between the result and this row [`tells`] lets no other one stand.
         let words = start.words();
         if !ends_with_the_full_record(&words, cfg!(windows)) {

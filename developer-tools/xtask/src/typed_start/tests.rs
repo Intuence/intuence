@@ -34,8 +34,10 @@ enum Wrong {
     Black,
     /// One of the page's pixels has another colour, which differs in one bit.
     OnePixel,
-    /// One key of the word is lost.
+    /// One of the typed keys is lost.
     LostKey,
+    /// Backspace does nothing.
+    LostBackspace,
     /// The first Esc ends the program at once.
     FirstEscEnds,
     /// The program ends by itself while the question stands.
@@ -95,7 +97,10 @@ struct MadeUp {
     wrong: Wrong,
     now: Duration,
     record: String,
+    /// How many of [`KEYS`] came.
     letters: usize,
+    /// Backspace took the last one back.
+    shorter: bool,
     /// When the question came to the screen.
     question: Option<Duration>,
     over: bool,
@@ -110,6 +115,7 @@ impl MadeUp {
             now: Duration::from_secs(5),
             record: format!("a line before\n{CHECKS_ENDED_LINE}\n{STARTED}\n"),
             letters: 0,
+            shorter: false,
             question: None,
             over: false,
             told: Vec::new(),
@@ -153,10 +159,12 @@ impl MadeUp {
 
 impl Machine for MadeUp {
     fn look(&mut self) -> Result<Image> {
-        let moment = match (self.question, self.letters) {
-            (Some(_), _) => Moment::Question,
-            (None, 6) => Moment::Word,
-            (None, _) => Moment::Empty,
+        let whole = self.letters == KEYS.len();
+        let moment = match (self.question, whole, self.shorter) {
+            (Some(_), _, _) => Moment::Question,
+            (None, true, true) => Moment::Shorter,
+            (None, true, false) => Moment::Word,
+            (None, false, _) => Moment::Empty,
         };
         let mut page = draws(moment, SIZE.0, SIZE.1)?;
         match self.wrong {
@@ -197,6 +205,7 @@ impl Machine for MadeUp {
                     }
                 }
                 ("sendkey ctrl-alt-delete", _) => self.attention(),
+                ("sendkey backspace", _) => self.shorter = self.wrong != Wrong::LostBackspace,
                 _ if self.wrong == Wrong::LostKey && self.letters == 5 => {}
                 _ => self.letters += 1,
             }
@@ -266,9 +275,22 @@ impl Machine for MadeUp {
 fn a_program_that_does_what_it_should_is_typed_into_and_ended() {
     let mut machine = MadeUp::new(Wrong::Nothing);
     assert_eq!(type_into(&mut machine, STEPS), Ok(()));
-    assert_eq!((machine.letters, machine.over), (6, true));
+    let all = (KEYS.len(), true, true);
+    assert_eq!((machine.letters, machine.shorter, machine.over), all);
     // The mouse by hand, and then the tablet again.
     assert_eq!(machine.told, [3, 1]);
+    // Somebody who waits as a tester does ends it too, and later than the steps of a boot test.
+    let mut waited = MadeUp::new(Wrong::Nothing);
+    let tester = By {
+        draws,
+        ..By::TESTER
+    };
+    assert_eq!(type_into(&mut waited, tester), Ok(()));
+    assert_eq!((waited.letters, waited.shorter, waited.over), all);
+    assert_eq!(
+        waited.now.checked_sub(machine.now),
+        Some(A_TESTER_WAITS - QUESTION_STANDS)
+    );
     // Nothing is wrong with a line whose end comes a second after its words.
     let mut late = MadeUp::new(Wrong::LateLineEnd);
     assert_eq!(type_into(&mut late, STEPS), Ok(()));
@@ -280,7 +302,8 @@ fn a_program_that_does_what_it_should_is_typed_into_and_ended() {
 fn a_program_that_is_left_with_the_secure_attention_key_is_taken_back() {
     let mut machine = MadeUp::new(Wrong::Nothing);
     assert_eq!(type_into(&mut machine, LEFT_BY_THE_KEYS), Ok(()));
-    assert_eq!((machine.letters, machine.over), (6, true));
+    let all = (KEYS.len(), true, true);
+    assert_eq!((machine.letters, machine.shorter, machine.over), all);
     assert_eq!(machine.question, None);
     for (wrong, says) in [
         (
@@ -331,6 +354,10 @@ fn each_fault_has_its_own_words() {
         (
             Wrong::LostKey,
             "the program's page with what was typed was not on the screen within 60 s: 2 of 24 pixels",
+        ),
+        (
+            Wrong::LostBackspace,
+            "the program's page without the letter that Backspace took back was not on the screen within 60 s: 2 of 24 pixels",
         ),
         (
             Wrong::FirstEscEnds,
@@ -414,14 +441,21 @@ fn a_page_of_another_size_is_refused() {
     }
 }
 
-/// The word's keys spell the word.
+/// The keys spell the line, Enter and the word, and no key has a name that QEMU's manual doesn't give it.
 #[test]
-fn the_keys_are_the_word_s() {
-    let spelt: String = WORD_KEYS
+fn the_keys_spell_the_line_and_the_word() {
+    let spelt: String = KEYS
         .iter()
-        .map(|(key, _)| key.strip_prefix("sendkey ").unwrap())
+        .map(|(key, _)| match key.strip_prefix("sendkey ").unwrap() {
+            "shift-h" => "H",
+            "comma" => ",",
+            "spc" => " ",
+            "ret" => "\n",
+            one if one.len() == 1 => one,
+            other => panic!("{other}"),
+        })
         .collect();
-    assert_eq!(spelt, WORD);
+    assert_eq!(spelt, format!("{LINE}\n{WORD}"));
 }
 
 /// The three lines, and the form of the one before the verdict, are the kernel's own.
@@ -621,34 +655,78 @@ fn what_was_typed_is_found_in_every_form() {
     let good = record(HELD, &ENDS);
     assert_eq!(names_no_key(&good), Ok(()));
     for form in [
-        "quartz",
-        "QUARTZ",
-        "aQuArTzb",
-        "71756172747a",
-        "71 75 61 72 74 7A",
-        "71:75:61:72:74:7a",
-        "0x71, 0x75, 0x61, 0x72, 0x74, 0x7a",
-        "0x7a7472617571",
-        "51554152545A",
-        "5a:54:52:41:55:51",
-        "113, 117, 97, 114, 116, 122",
-        "122 116 114 97 117 113",
-        "[81, 85, 65, 82, 84, 90]",
-        "71,75,61,72,74,7a",
-        "0x71:0x75:0x61:0x72:0x74:0x7a",
-        "113-117-97-114-116-122",
-        "908482658581",
-        // The bytes together, the first one in the lowest place and in the highest.
-        "134640553784689",
-        "124748960003194",
-        "99318203766097",
+        "luxopiqewyva",
+        "LUXOPIQEWYVA",
+        "aLuXoPiQeWyVab",
+        "6c75786f7069716577797661",
+        "6c 75 78 6F 70 69 71 65 77 79 76 61",
+        "6c:75:78:6f:70:69:71:65:77:79:76:61",
+        "0x6c, 0x75, 0x78, 0x6f, 0x70, 0x69, 0x71, 0x65, 0x77, 0x79, 0x76, 0x61",
+        "0x61767977657169706f78756c",
+        "4C55584F5049514557595641",
+        "41:56:59:57:45:51:49:50:4f:58:55:4c",
+        "108, 117, 120, 111, 112, 105, 113, 101, 119, 121, 118, 97",
+        "97 118 121 119 101 113 105 112 111 120 117 108",
+        "[76, 85, 88, 79, 80, 73, 81, 69, 87, 89, 86, 65]",
+        "6c,75,78,6f,70,69,71,65,77,79,76,61",
+        "0x6c:0x75:0x78:0x6f:0x70:0x69:0x71:0x65:0x77:0x79:0x76:0x61",
+        "108-117-120-111-112-105-113-101-119-121-118-97",
+        "658689876981738079888576",
+        // The bytes together, the first one in the highest place and in the lowest.
+        "33566394121266845660315481697",
+        "30163272808201709509253035372",
+        "23624036472417987609360946753",
+        // The word without the letter that Backspace took back.
+        "luxopiqewyv",
+        "76:79:77:65:71:69:70:6f:78:75:6c",
+        "118 121 119 101 113 105 112 111 120 117 108",
+        "131118727036198615860607350",
+        // The line, as it was typed, and in small letters and capitals.
+        "Hello, world 42",
+        "hello, world 42",
+        "48656c6c6f2c20776f726c64203432",
+        "68 65 6c 6c 6f 2c 20 77 6f 72 6c 64 20 34 32",
+        "48454C4C4F2C20574F524C44203432",
+        "72, 101, 108, 108, 111, 44, 32, 119, 111, 114, 108, 100, 32, 52, 50",
+        "260672094606937101351808958435452232",
     ] {
         let line = format!("{good}intuence-kernel: a line with {form} in it\n");
         assert!(names_no_key(&line).is_err(), "{form:?}");
     }
-    // Five of the six letters aren't the word.
+    // Ten of the twelve letters aren't the word, and neither is the line without its last digit.
     assert_eq!(
-        names_no_key("quart 7175617274 113, 117, 97, 114, 116"),
+        names_no_key(
+            "luxopiqewy 6c75786f706971657779 108, 117, 120, 111, 112, 105, 113, 101, 119, 121 hello, world 4"
+        ),
         Ok(())
     );
+}
+
+/// QA's search finds four letters of the word in a row, which this file's own search lets pass: as letters, backwards, and
+/// as the numbers of their keys, the keyboard's own and a program's. The whole check asks for both, and says neither time
+/// what was typed. Three letters in a row are no find.
+#[test]
+fn a_part_of_the_word_is_found_by_qa_s_search() {
+    assert!(
+        typed_search::WORDS.contains(&WORD),
+        "the word isn't one of QA's row J10"
+    );
+    let good = record(HELD, &ENDS);
+    assert_eq!(has_no_part_of_the_word(&good), Ok(()));
+    for part in ["xopi", "QIPO", "26162d18", "0f181b12"] {
+        let line = format!("intuence-kernel: a line with {part} in it\n{good}");
+        assert_eq!(names_no_key(&line), Ok(()), "{part}");
+        let said = check(&line).unwrap_err();
+        assert!(
+            said.starts_with("the record has a part of what was typed, by QA's search: "),
+            "{part}: {said}"
+        );
+        let tells = said
+            .as_bytes()
+            .windows(4)
+            .any(|four| WORD.as_bytes().windows(4).any(|part| part == four));
+        assert!(!tells, "{said}");
+    }
+    let three = format!("intuence-kernel: a line with xop in it\n{good}");
+    assert_eq!(check(&three), Ok(()));
 }

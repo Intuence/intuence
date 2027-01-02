@@ -7,8 +7,8 @@
 //! that page, pixel for pixel.
 //!
 //! **What this shows, and what it doesn't.** It shows the two loans, the way of the keys and the program's own drawing on
-//! the screen. The expected page comes from the program's own library, so a wrong letter in that library isn't found here:
-//! that is what the library's tests are for.
+//! the screen. The expected page comes from the program's own library. So that a wrong letter in that library is found too,
+//! two of these pages were read as pictures, and [`page`]'s tests hold them by their hashes (QA's row T1, TASKS item 425).
 //!
 //! Behind the checks' last line the record may have three lines, in one order ([`ENDS`]), and each step looks at them too.
 //! So a program that ended too early, or a stop of the kernel, is a failure with its own words, and not a picture that
@@ -26,6 +26,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use alpha_qa::typed_search;
 use framekernel::report::CHECKS_ENDED_LINE;
 
 use crate::screen::Image;
@@ -50,18 +51,47 @@ pub(crate) const TAKEN_BACK: [&str; 2] = [
     "intuence-kernel: alpha: typing program: taken back",
 ];
 
-/// The word that is typed. The record may have it nowhere, and no text of ours has it ([`check`]).
-const WORD: &str = "quartz";
+/// The line that is typed first, as QA's row T1 has it: a capital letter, a comma, a space and two digits. Enter ends it.
+const LINE: &str = "Hello, world 42";
 
-/// [`WORD`]'s keys, by QEMU's names for them, each with the milliseconds to wait after it.
-const WORD_KEYS: &[(&str, u64)] = &[
-    ("sendkey q", 300),
-    ("sendkey u", 300),
-    ("sendkey a", 300),
+/// The word that is typed behind it, one of the 24 of QA's row J10. The record may have it nowhere, and no text of ours has
+/// it ([`check`]).
+const WORD: &str = "luxopiqewyva";
+
+/// The keys of [`LINE`], of Enter and of [`WORD`], by QEMU's names for them, each with the milliseconds to wait after it.
+const KEYS: &[(&str, u64)] = &[
+    ("sendkey shift-h", 300),
+    ("sendkey e", 300),
+    ("sendkey l", 300),
+    ("sendkey l", 300),
+    ("sendkey o", 300),
+    ("sendkey comma", 300),
+    ("sendkey spc", 300),
+    ("sendkey w", 300),
+    ("sendkey o", 300),
     ("sendkey r", 300),
-    ("sendkey t", 300),
-    ("sendkey z", 300),
+    ("sendkey l", 300),
+    ("sendkey d", 300),
+    ("sendkey spc", 300),
+    ("sendkey 4", 300),
+    ("sendkey 2", 300),
+    ("sendkey ret", 300),
+    ("sendkey l", 300),
+    ("sendkey u", 300),
+    ("sendkey x", 300),
+    ("sendkey o", 300),
+    ("sendkey p", 300),
+    ("sendkey i", 300),
+    ("sendkey q", 300),
+    ("sendkey e", 300),
+    ("sendkey w", 300),
+    ("sendkey y", 300),
+    ("sendkey v", 300),
+    ("sendkey a", 300),
 ];
+
+/// The key that takes the word's last letter back.
+const BACKSPACE: &[(&str, u64)] = &[("sendkey backspace", 0)];
 
 /// The key that asks for the end, and then answers the program's question with yes.
 const ESC: &[(&str, u64)] = &[("sendkey esc", 0)];
@@ -71,6 +101,9 @@ const ATTENTION: &[(&str, u64)] = &[("sendkey ctrl-alt-delete", 0)];
 
 /// How long the question has to have been on the screen before the second Esc. The program lets that key count after 300 ms.
 const QUESTION_STANDS: Duration = Duration::from_millis(400);
+
+/// The same for somebody who starts the package as a tester does (QA's row T1).
+const A_TESTER_WAITS: Duration = Duration::from_secs(1);
 
 /// How long a picture may take to come.
 const PICTURE: Duration = Duration::from_secs(60);
@@ -86,8 +119,10 @@ const BETWEEN: Duration = Duration::from_millis(50);
 pub(crate) enum Moment {
     /// Nothing is typed.
     Empty,
-    /// [`WORD`] is typed.
+    /// [`LINE`], Enter and [`WORD`] are typed.
     Word,
+    /// Backspace took the word's last letter back.
+    Shorter,
     /// The program asks whether it should end.
     Question,
 }
@@ -98,6 +133,7 @@ impl Moment {
         match self {
             Self::Empty => "the program's empty page",
             Self::Word => "the program's page with what was typed",
+            Self::Shorter => "the program's page without the letter that Backspace took back",
             Self::Question => "the program's question whether it should end",
         }
     }
@@ -144,6 +180,8 @@ pub(crate) struct By {
     pub(crate) own: fn(&str) -> bool,
     /// How the person leaves the program.
     pub(crate) leaving: Leaving,
+    /// How long the question has to have been on the screen before the second Esc.
+    pub(crate) stands: Duration,
 }
 
 impl By {
@@ -152,6 +190,13 @@ impl By {
         draws: page::drawn,
         own: |_| false,
         leaving: Leaving::Esc,
+        stands: QUESTION_STANDS,
+    };
+
+    /// The same for the whole package, started by its start file: the second Esc comes when a tester's would.
+    pub(crate) const TESTER: Self = Self {
+        stands: A_TESTER_WAITS,
+        ..Self::PACKAGE
     };
 }
 
@@ -191,13 +236,14 @@ pub(crate) trait Machine {
     fn now(&self) -> Duration;
 }
 
-/// Types [`WORD`] into the program that has just been started, and leaves it. The steps:
+/// Types [`LINE`] and [`WORD`] into the program that has just been started, and leaves it. The steps:
 ///
-/// 1. The empty page is on the screen. The word is typed.
-/// 2. The page has the word. Esc is pressed.
-/// 3. The question is on the screen, still after [`QUESTION_STANDS`], and the record still ends with "started": so the
+/// 1. The empty page is on the screen. The line, Enter and the word are typed.
+/// 2. The page has both, whole. Backspace is pressed once.
+/// 3. The page has the word without its last letter, and nothing else has changed. Esc is pressed.
+/// 4. The question is on the screen, still after [`By::stands`], and the record still ends with "started": so the
 ///    first Esc ended nothing. Esc is pressed again.
-/// 4. The record gets the other two of [`ENDS`].
+/// 5. The record gets the other two of [`ENDS`].
 ///
 /// A person who leaves it with the secure attention key ([`Leaving::Attention`]) presses that in the place of the first
 /// Esc, and then the record gets the other one of [`TAKEN_BACK`].
@@ -209,15 +255,17 @@ pub(crate) trait Machine {
 pub(crate) fn type_into(machine: &mut impl Machine, by: By) -> Result {
     shows(machine, by, Moment::Empty)?;
     pointer_stays_free(machine, Moment::Empty)?;
-    machine.press(WORD_KEYS)?;
+    machine.press(KEYS)?;
     shows(machine, by, Moment::Word)?;
+    machine.press(BACKSPACE)?;
+    shows(machine, by, Moment::Shorter)?;
     match by.leaving {
         Leaving::Esc => {
             machine.press(ESC)?;
             shows(machine, by, Moment::Question)?;
             pointer_stays_free(machine, Moment::Question)?;
             a_mouse_is_seen(machine)?;
-            machine.wait(QUESTION_STANDS);
+            machine.wait(by.stands);
             // Once more, and right before the second Esc: a program that ends at the first one can still have shown the
             // question, and the kernel says that it ended only up to a second later.
             shows(machine, by, Moment::Question)?;
@@ -465,7 +513,9 @@ const MAPPED: &str = "intuence-kernel: program from its file: mappings and pages
 ///   each page that it can write.
 /// - **Behind the checks' last line:** the lines that a start left in that way has ([`Leaving::ends`]) and nothing else,
 ///   but for the kernel's own ([`By::own`]). The record ends with a whole line ([`ends_with_a_line`]).
-/// - **Nowhere:** what was typed ([`names_no_key`]). That is asked of every line, the kernel's own too.
+/// - **Nowhere:** what was typed, by two searches that were written apart from each other: one of this file, for the whole
+///   texts ([`names_no_key`]), and QA's, for any part of the word ([`has_no_part_of_the_word`]). That is asked of every
+///   line, the kernel's own too.
 pub(crate) fn check(record: &str, by: By) -> Result {
     holds(record)?;
     ends_with_a_line(record)?;
@@ -474,7 +524,23 @@ pub(crate) fn check(record: &str, by: By) -> Result {
     if let Some(missing) = ends.get(lines) {
         return Err(format!("the record has no line {missing:?}"));
     }
-    names_no_key(record)
+    names_no_key(record)?;
+    has_no_part_of_the_word(record)
+}
+
+/// Fails if four letters in a row of [`WORD`] stand in `record`, forwards or backwards, as letters or as the numbers of
+/// their keys, by QA's search for its row J10 ([`typed_search::search`]; QA's row T1, TASKS item 425). Its words say where
+/// and in which form, and not what. What its module calls an open find needs a second start with another word, which QA
+/// makes, and isn't asked for here.
+fn has_no_part_of_the_word(record: &str) -> Result {
+    let word = typed_search::Word::new(WORD)
+        .map_err(|why| format!("QA's search doesn't take the word that is typed: {why}"))?;
+    match typed_search::search(&word, record.as_bytes()) {
+        Some(found) => Err(format!(
+            "the record has a part of what was typed, by QA's search: {found}"
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Holds the whole record of a start whose program the kernel did not start to what it has to say of it: the program lay
@@ -564,14 +630,24 @@ pub(crate) fn holds(record: &str) -> Result<[i64; 4]> {
     Ok(counts)
 }
 
-/// Fails if [`WORD`] stands in `record`, in any mix of capitals, or as the numbers of its letters, small ones or capitals, in
+/// Fails if what was typed stands in `record`: [`LINE`], [`WORD`], or the word without the letter that was taken back. It is
+/// found in any mix of capitals, or as the numbers of its letters, as they were typed, small ones or capitals, in
 /// either order: in hexadecimal, with or without `0x`, or in decimal, in a row or with a space, a comma, both, a colon or a
-/// hyphen between them; or as the one decimal number that its bytes make together. A word in another form isn't found.
+/// hyphen between them; or as the one decimal number that its bytes make together. A text in another form isn't found.
 fn names_no_key(record: &str) -> Result {
     let record = record.to_ascii_lowercase();
-    let mut forms = vec![WORD.to_string()];
-    for word in [WORD.to_string(), WORD.to_ascii_uppercase()] {
-        let mut bytes = word.into_bytes();
+    let shorter = WORD.get(..WORD.len() - 1).unwrap_or(WORD);
+    let texts = [WORD, shorter, LINE];
+    let mut forms: Vec<String> = texts.iter().map(|text| text.to_ascii_lowercase()).collect();
+    let cases = texts.iter().flat_map(|text| {
+        [
+            (*text).to_string(),
+            text.to_ascii_lowercase(),
+            text.to_ascii_uppercase(),
+        ]
+    });
+    for text in cases {
+        let mut bytes = text.into_bytes();
         for _ in 0..2 {
             for between in ["", " ", ",", ", ", ":", "-"] {
                 for before in ["", "0x"] {
@@ -582,7 +658,10 @@ fn names_no_key(record: &str) -> Result {
                 let decimal: Vec<String> = bytes.iter().map(u8::to_string).collect();
                 forms.push(decimal.join(between));
             }
-            let together = bytes.iter().fold(0_u64, |all, &b| all << 8 | u64::from(b));
+            // Sixteen bytes have room in it, and the longest of these texts has fifteen.
+            let together = bytes
+                .iter()
+                .fold(0_u128, |all, &b| all << 8 | u128::from(b));
             forms.push(together.to_string());
             bytes.reverse();
         }

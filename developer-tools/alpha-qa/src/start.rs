@@ -519,11 +519,13 @@ fn beside_in(
     // Also where it has ended: what is left of its group is asked to end too.
     let _ = started.end();
     let (status, note) = watching?;
+    // Before the note's end, which takes the temporary folder away with this file in it.
+    let machine = settings.command_line.exists();
     let _ = note.done();
     Ok(Beside {
         terminal: printed::text(&std::fs::read(terminal)?),
         status: status.and_then(|status| status.code()),
-        machine: settings.command_line.exists(),
+        machine,
     })
 }
 
@@ -1688,6 +1690,71 @@ mod tests {
         }
         std::fs::remove_dir_all(folder).unwrap();
         seen
+    }
+
+    /// Row S19's control, by made-up start files: whether one of them asked for a machine is known once its start is over,
+    /// and the start's temporary folder with it.
+    ///
+    /// The stand-in is a link to this test's own program here, which is none. So the file does what the stand-in does when
+    /// it's asked for a machine: it writes QEMU's command line where the stand-in's settings say.
+    #[test]
+    fn a_start_beside_the_packages_own_says_whether_it_asked_for_a_machine() {
+        const ASKS: &str = "stand_in=$(command -v qemu-system-x86_64) || exit 9\n\
+                            file=$(sed -n 's/^command-line=//p' \"${stand_in%/*}/alpha-qa-stand-in.txt\")\n\
+                            printf '%s\\n' -serial file:log >\"$file\" || exit 9\n";
+        let folder = system::temporary("beside").unwrap();
+        let results = folder.join("results");
+        std::fs::create_dir(&results).unwrap();
+        let limit = Duration::from_secs(60);
+        for (name, text, until_the_machine, machine, status) in [
+            // Ended by the tool as soon as it asked.
+            (
+                "runs-on",
+                format!("{ASKS}echo told\nexec sleep 600\n"),
+                true,
+                true,
+                None,
+            ),
+            // It asked, went on and ended by itself.
+            (
+                "ends",
+                format!("{ASKS}echo told\nexit 3\n"),
+                false,
+                true,
+                Some(3),
+            ),
+            // It never asked.
+            (
+                "asks-nothing",
+                "echo told\nexit 1\n".to_owned(),
+                true,
+                false,
+                Some(1),
+            ),
+        ] {
+            let file = format!("{name}.sh");
+            std::fs::write(folder.join(&file), text).unwrap();
+            let began = Instant::now();
+            let way = Way {
+                until_the_machine,
+                limit,
+            };
+            let went = beside(
+                &folder,
+                &file,
+                Path::new("/bin/sh"),
+                &folder.join(format!("{name}.txt")),
+                &results,
+                way,
+            );
+            let went = went.unwrap();
+            assert_eq!((went.machine, went.status), (machine, status), "{name}");
+            assert!(began.elapsed() < limit, "{name}");
+            if status.is_some() {
+                assert_eq!(went.terminal, "told\n", "{name}");
+            }
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     /// Page 1 with these marks, from a row of them to all.

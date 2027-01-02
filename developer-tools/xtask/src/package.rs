@@ -13,6 +13,7 @@
 //! step refuses the fixed bytes for any key but the two test keys. Windows' own build differs, for the
 //! two reasons in TASKS item 294.
 
+use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -281,6 +282,21 @@ fn texts_of(which: Which, stage: Stage, version: &str) -> Texts {
 /// for it, [`alpha_page::Picture`]'s (TASKS item 425).
 const PICTURE: &str = "intuence-kernel: alpha: the picture: ";
 
+/// The one text with the alpha's mark ([`alpha::MARKER`]) that the start file `name` has, with what stands around it there,
+/// and how often it has it (TASKS item 425). Both start files look for the kernel's line on a picture that somebody ended.
+/// `start.sh` asks for its beginning, and then for the word behind that. `start.cmd` looks for the whole line, and then
+/// asks whether the one that it found is that and no longer. No other file has such a text.
+fn marked_in(name: &str) -> Option<(String, usize)> {
+    match name {
+        "start.sh" => Some((format!("each_before '{PICTURE}'"), 1)),
+        "start.cmd" => {
+            let line = format!("{PICTURE}{}", alpha_page::Picture::TakenBack);
+            Some((format!("\"{line}\""), 2))
+        }
+        _ => None,
+    }
+}
+
 /// The console's two notices that lines of the record were lost, without their LF: the start files look for a line that
 /// begins so (TASKS item 444).
 const LOST: [&str; 2] = [
@@ -500,10 +516,13 @@ fn boot_partition(medium: Medium) -> Result<Vec<Entry>> {
 
 /// Fails unless a package of `files`, whose ZIP file is `zip`, is free of the code of every build that no tester may get
 /// (TASKS item 479): the ones for tests, the loader for a real computer, the loader in developer mode, which starts unsigned
-/// kernels, and the typing program's twin (TASKS item 444). The kernel is the one exception, since it has to be the alpha's.
+/// kernels, and the typing program's twin (TASKS item 444). The kernel is an exception, since it has to be the alpha's. So is
+/// one text in each start file, which looks for a line of the kernel's with the alpha's mark in it ([`to_search`]; TASKS
+/// item 425).
 ///
 /// The kernel and the loader each hold a text of their own ([`SEEN_IN`]). So a search that finds nothing in one of them
-/// means that nothing is there, and not that no text can be seen in such a file.
+/// means that nothing is there, and not that no text can be seen in such a file. The ZIP file has to hold each of them as
+/// often as the files together do.
 ///
 /// For the package of our own typing tests it is the other way round with the twin: its program has to be the twin
 /// ([`TWIN_IN`]), or every test of a key would run on the program that shows none. In its other files the twin is refused
@@ -541,7 +560,7 @@ fn check_no_special_build(which: Which, files: &[Entry], zip: &[u8]) -> Result {
         ))
     };
     for file in files {
-        if let Some(build) = not_for_testers_in(&file.bytes, &own(Some(&file.name))) {
+        if let Some(build) = not_for_testers_in(&to_search(file)?, &own(Some(&file.name))) {
             return refuse(&file.name, build);
         }
     }
@@ -559,9 +578,47 @@ fn check_no_special_build(which: Which, files: &[Entry], zip: &[u8]) -> Result {
             ));
         };
         sees(name, &file.bytes, text)?;
-        sees("its ZIP file", zip, text)?;
+        // It holds every file as it is, so the two numbers are equal. To see the text at all isn't enough: the start files
+        // have the alpha's mark too, and would answer for a kernel without it (TASKS item 425).
+        let of_the_files: usize = files.iter().map(|file| times_in(&file.bytes, text)).sum();
+        let of_the_zip = times_in(zip, text);
+        if of_the_zip != of_the_files {
+            return Err(format!(
+                "package: its ZIP file doesn't hold the text \"{}\" as often as its files do: {of_the_zip} time(s), not {of_the_files} (TASKS items 425 and 479)",
+                String::from_utf8_lossy(text)
+            ));
+        }
     }
     Ok(())
+}
+
+/// What [`check_no_special_build`] searches of `file`: all of it, but for the one text with the alpha's mark that a start file
+/// has to have ([`marked_in`]; TASKS item 425). That text is taken out, and it has to be there exactly as often as the file
+/// needs it. Once too often is refused, and so is once too few: then the file has stopped asking. Anything else with the
+/// mark is found in the two start files as in every other file.
+fn to_search(file: &Entry) -> Result<Cow<'_, [u8]>> {
+    let Some((its, times)) = marked_in(&file.name) else {
+        return Ok(Cow::Borrowed(&file.bytes));
+    };
+    let name = &file.name;
+    let text = str::from_utf8(&file.bytes).map_err(|e| format!("package: {name}: {e}"))?;
+    let there = text.matches(&its).count();
+    if there != times {
+        return Err(format!(
+            "package: {name} has {its} {there} time(s), not {times} (TASKS item 425)"
+        ));
+    }
+    // A line's end stays in its place. No mark has one in it, so what stood around the text can't become a mark.
+    let rest = text.replace(&its, "\n");
+    Ok(Cow::Owned(rest.into_bytes()))
+}
+
+/// How often `text` is in `bytes`.
+fn times_in(bytes: &[u8], text: &[u8]) -> usize {
+    bytes
+        .windows(text.len())
+        .filter(|part| *part == text)
+        .count()
 }
 
 fn file(name: &str, path: &Path) -> Result<Entry> {
@@ -667,7 +724,8 @@ mod tests {
     }
 
     /// Every file that the package has, by its name there, with a few made-up bytes: the ones of [`SEEN_IN`] hold their
-    /// texts, but for `without`. `also` stands behind what the file `name` has.
+    /// texts, but for `without`, and the start files the ones of [`marked_in`]. `also` stands behind what the file `name`
+    /// has.
     fn files_but(without: &str, name: &str, also: &[u8]) -> Vec<Entry> {
         let mut files = contents::files(&parts());
         for file in &mut files {
@@ -676,6 +734,9 @@ mod tests {
                 if file.name == seen && file.name != without {
                     file.bytes.extend(text);
                 }
+            }
+            if let Some((its, times)) = marked_in(&file.name) {
+                file.bytes.extend(its.repeat(times).into_bytes());
             }
             if file.name == name {
                 file.bytes.extend(also);
@@ -733,6 +794,64 @@ mod tests {
         }
     }
 
+    /// TASKS item 425: the real start files, as the build fills them in, go through the check, in the package for testers and
+    /// in the one for our own typing tests. Each start file has one text with the alpha's mark, as often as it needs it. One
+    /// more is refused, one fewer too, and so is any other line of the alpha's in them. Neither text is right in another file.
+    #[test]
+    fn the_real_start_files_have_the_alpha_s_mark_in_their_own_text_alone() {
+        let build = refused()
+            .find(|build| build.text == alpha::MARKER)
+            .expect("the alpha's build");
+        let refusal = |name: &str| -> Result {
+            Err(format!(
+                "package: {name} {build} would reach a tester (TASKS item {}, F2)",
+                build.item
+            ))
+        };
+        for (which, program) in [
+            (Which::Testers, &b""[..]),
+            (Which::TypingTests, TYPING_TWIN.text),
+        ] {
+            let texts = texts_of(which, intuence_version::STAGE, intuence_version::VERSION);
+            let real = alpha_package::launcher::write(&texts);
+            let with = |name: &str, change: &dyn Fn(String) -> String| -> Result {
+                let mut files = files_with(PROGRAM_FILE, program);
+                for file in &mut files {
+                    if let Some(written) = real.iter().find(|real| real.name == file.name) {
+                        file.bytes.clone_from(&written.bytes);
+                    }
+                    if file.name == name {
+                        let text = String::from_utf8(file.bytes.clone()).expect("UTF-8");
+                        file.bytes = change(text).into_bytes();
+                    }
+                }
+                check_no_special_build(which, &files, &zip_of(&files))
+            };
+            assert_eq!(with("", &|text: String| text), Ok(()), "{which:?}");
+            for name in ["start.sh", "start.cmd"] {
+                let (its, times) = marked_in(name).expect("its text");
+                let counted = |there: usize| -> Result {
+                    Err(format!(
+                        "package: {name} has {its} {there} time(s), not {times} (TASKS item 425)"
+                    ))
+                };
+                // Another line of the alpha's, and the right one without what stands around it in either file.
+                for other in ["worked".to_owned(), texts.taken_back.clone()] {
+                    let said = with(name, &|text: String| format!("{text}{PICTURE}{other}\n"));
+                    assert_eq!(said, refusal(name), "{which:?}, {name}: {other}");
+                }
+                let said = with(name, &|text: String| format!("{text}{its}\n"));
+                assert_eq!(said, counted(times + 1), "{which:?}, {name}");
+                let said = with(name, &|text: String| text.replacen(&its, "", 1));
+                assert_eq!(said, counted(times - 1), "{which:?}, {name}");
+                for place in ["boot/EFI/BOOT/BOOTX64.EFI", PROGRAM_FILE, "START-HERE.txt"] {
+                    let said = with(place, &|text: String| format!("{text}{its}\n"));
+                    assert_eq!(said, refusal(place), "{which:?}: {name}'s text");
+                }
+            }
+        }
+    }
+
     /// The control of the search: the kernel and the loader each have to hold their own text, and each has to be there once.
     /// The ZIP file is right each time, so what is said is said of the files.
     #[test]
@@ -785,6 +904,27 @@ mod tests {
             );
             assert!(said.starts_with(&words), "{said}");
         }
+    }
+
+    /// TASKS item 425: both start files have the alpha's mark in their own text, and they don't answer for the kernel. In this
+    /// ZIP file the kernel lacks it, and the start files have theirs.
+    #[test]
+    fn the_start_files_mark_does_not_stand_for_the_kernel_s_in_the_zip_file() {
+        let other = files_but(KERNEL_FILE, "", b"");
+        let marks = [KERNEL_FILE, "start.sh", "start.cmd"].map(|name| {
+            let its = other.iter().filter(|file| file.name == name);
+            its.map(|file| times_in(&file.bytes, alpha::MARKER))
+                .sum::<usize>()
+        });
+        assert_eq!(marks, [0, 1, 2]);
+        let words = format!(
+            "package: its ZIP file doesn't hold the text \"{}\" as often as its files do: 3 time(s), not 4 (TASKS items 425 and 479)",
+            String::from_utf8_lossy(alpha::MARKER)
+        );
+        assert_eq!(
+            check_no_special_build(Which::Testers, &files_with("", b""), &zip_of(&other)),
+            Err(words)
+        );
     }
 
     #[test]

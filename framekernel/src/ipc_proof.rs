@@ -16,6 +16,8 @@
 //!   completes with `CANCELED`.
 //! - **limits:** quotas stop a process, not the kernel.
 //! - **hostile processor state:** GS and RFLAGS.AC set from ring 3 reach no kernel code.
+//! - **no local descriptor table:** a program that names a segment of one is ended by a fault that
+//!   names its selector, on every processor.
 //! - **cleanup:** when all of them have ended, the heap and the frame allocator are where
 //!   they started, so nothing a process left behind leaked.
 //!
@@ -126,6 +128,7 @@ mod directory;
 pub(crate) mod display;
 mod events_ports;
 mod kernel_bound;
+mod local_table;
 mod memory_objects;
 pub(crate) mod process_launch;
 mod ready;
@@ -3659,6 +3662,7 @@ pub(crate) fn prove(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz
     ok &= big_message(com1, bsp, tsc_hz);
     ok &= abi_and_entry(com1, bsp, tsc_hz);
     ok &= flags_and_debug(com1, bsp, tsc_hz);
+    ok &= local_table::prove(com1, cpus, tsc_hz);
     ok &= copy_fault_recovered(com1);
     // Every process has exited and been dropped here. Once each processor has reaped what
     // its own threads left, the heap and the frame count are back where they started.

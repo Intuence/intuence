@@ -6419,9 +6419,13 @@ mod tests {
         assert!(!one.contains("apart from the boot flow's"));
     }
 
+    /// What both start files say of a test picture that somebody ended from the keyboard (TASKS item 425).
+    const TAKEN_BACK_ROW: &str =
+        "  The test picture was ended early from the keyboard. That is no fault.";
+
     /// The rule of [`nobody_who_is_asked_to_report_hears_that_nothing_is_wrong`] for the start file `name` whose text is
     /// `text`: each of `refused` is in it once, as it is; and of its other lines outside comments, those with a calming
-    /// word are exactly three: the guard `asks`, and then the late timer's two rows, in their order.
+    /// word are exactly four: the guard `asks`, then the late timer's two rows, and then [`TAKEN_BACK_ROW`], in their order.
     fn calm_only_behind_the_result(
         name: &str,
         text: &str,
@@ -6450,8 +6454,11 @@ mod tests {
         let printed = printed.join("\n");
         let calm = calming(&printed);
         let (busy, no_fault) = SLOW.trim_end().split_once('\n').expect("two rows");
-        if matches!(calm.as_slice(), [first, one, two]
-            if first.trim() == asks && one.contains(busy) && two.contains(no_fault))
+        if matches!(calm.as_slice(), [first, one, two, three]
+            if first.trim() == asks
+                && one.contains(busy)
+                && two.contains(no_fault)
+                && three.contains(TAKEN_BACK_ROW))
         {
             Ok(())
         } else {
@@ -6460,8 +6467,10 @@ mod tests {
     }
 
     /// No start whose result is no good one says that nothing is wrong, on neither screen. Of everything that the start
-    /// files can print, one sentence says so (the other line with such a word prints nothing: it asks for the end of a
-    /// good result), and they say that one behind the result alone, where it is one of the two good ones (`a_late_timer_is_told_of_behind_the_result` in `alpha-package`). The last page says "expected" in prose only
+    /// files can print, two sentences say so (the other line with such a word prints nothing: it asks for the end of a
+    /// good result), and they say those two behind the result alone, where it is one of the two good ones: of a late timer
+    /// (`a_late_timer_is_told_of_behind_the_result` in `alpha-package`), and of a picture that somebody ended (TASKS item 425;
+    /// `a_picture_that_somebody_ended_is_no_fault_under_a_good_result_alone` there). The last page says "expected" in prose only
     /// where its result is one, and elsewhere only as a failed check's mark where the result asks for a report (owner
     /// item 500). The refused timer's lines (TASKS item 269), three rows of TASKS item 428, two of TASKS item 429 and three
     /// of TASKS item 444 are the only others, each one whole line matched exactly (owner item 499). Item 444's are about the
@@ -6565,6 +6574,7 @@ mod tests {
         let cmd = files.iter().find(|file| file.name == "start.cmd").unwrap();
         let cmd = String::from_utf8_lossy(&cmd.bytes).replace("\r\n", "\n");
         let guard = format!("{cmd_asks}\n");
+        let taken_back = format!("\nif defined taken_back echo {TAKEN_BACK_ROW}\n");
         let late: String = cmd
             .lines()
             .filter(|line| SLOW.lines().any(|row| line.contains(row)))
@@ -6575,6 +6585,26 @@ mod tests {
             (
                 "with the late rows where a start ended early",
                 cmd.replacen("\n:told_early\n", &format!("\n{late}:told_early\n"), 1),
+            ),
+            (
+                "without the picture's row (TASKS item 425)",
+                cmd.replacen(&taken_back, "\n", 1),
+            ),
+            (
+                "with the picture's row where a start ended early",
+                cmd.replacen(
+                    "\n:told_early\n",
+                    &format!("\necho {TAKEN_BACK_ROW}\n:told_early\n"),
+                    1,
+                ),
+            ),
+            (
+                "with the picture's row before its guard",
+                cmd.replacen(&taken_back, "\n", 1).replacen(
+                    &guard,
+                    &format!("echo {TAKEN_BACK_ROW}\n{guard}"),
+                    1,
+                ),
             ),
             (
                 "with its guard in the per cent form",

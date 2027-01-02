@@ -28,6 +28,10 @@ const EXPECTED: &str = "as expected here.";
 const PARTS: &str = "kernel: did not work: ";
 const VERDICT: &str = "kernel: verdict: ";
 const LATE: &str = "came late (";
+/// How the line begins that says what became of the test picture, and what follows where somebody ended it from the keyboard
+/// (TASKS item 425).
+const PICTURE: &str = "kernel: picture: ";
+const TAKEN_BACK: &str = "taken back";
 const UNMEASURED: &str = "kernel: not measured: ";
 /// How each line begins that names a check with nothing to test (TASKS item 430).
 const EMPTY: &str = "kernel: nothing to test: ";
@@ -937,6 +941,8 @@ fn parts() -> Parts {
             verdict: VERDICT.into(),
             last_line: LAST_LINE.into(),
             late: LATE.into(),
+            picture: PICTURE.into(),
+            taken_back: TAKEN_BACK.into(),
             timer_wrong: TIMER_WRONG.into(),
             too_little: TOO_LITTLE.into(),
             too_little_at_most: TOO_LITTLE_AT_MOST.into(),
@@ -1373,18 +1379,22 @@ Press Enter, and it fills your screen. To stop now, press Control+C.
 ";
 const NOT_STARTED: &str = "\nStopped. The System was not started.\n";
 /// How the rows begin of a start whose window is gone before a result came, and of one that its person stopped in a
-/// window: who only wanted to leave hears first that nothing is wrong (TASKS item 428).
+/// window: who only wanted to leave hears first that nothing is wrong (TASKS item 428). The first one's third row is for
+/// whoever pressed Ctrl, Alt and Delete (TASKS item 425).
 const CLOSED: &str = "\
 There is no result, because the window closed before it came.
 If you closed it to leave, nothing is wrong.
+Ctrl, Alt and Delete can restart the simulated computer, and the window closes.
 ";
 const LEFT: &str = "\
 Stopped.
 There is no result, because you left before it came.
 If you only wanted to leave, nothing is wrong.
 ";
-/// The rest of each, and of each where nothing had come into the record.
+/// The rest of each, and of each where nothing had come into the record. All of it is advice, which a start file that was
+/// changed does not give: the row on what to do after those keys too.
 const CLOSED_ROWS: &str = "\
+If you pressed them, please start it again.
 Did it close by itself, had no new dot come for 2 minutes, or had its page
 given way to small technical lines? Then please keep intuence-log.txt, which
 says how far it came, and try again: each start is a new one.
@@ -1397,6 +1407,7 @@ came, and try again: each start is a new one.
 If that happens again, please report it. START-HERE.txt says how.
 ";
 const CLOSED_UNRECORDED_ROWS: &str = "\
+If you pressed them, please start it again.
 It had written no record yet. If it closed by itself, or had shown nothing
 for 2 minutes, please start it again: each start is a new one.
 If that happens again, please report it. START-HERE.txt says how.
@@ -2363,6 +2374,114 @@ fn a_late_timer_is_no_excuse_for_what_is_to_be_reported() {
                     " finished. Its result:\n{says}The full record is in "
                 )]);
             }
+        }
+    });
+}
+
+/// What a start says of a test picture that somebody ended from the keyboard, in the HCI Architect's words (TASKS item 425).
+const ENDED_EARLY: &str =
+    "  The test picture was ended early from the keyboard. That is no fault.\n";
+
+/// TASKS item 425: whoever ended the test picture from the keyboard reads that this is no fault, under the two results that
+/// say that nothing is wrong and under no other, and only in a start with a window. The record's line counts as a whole, and
+/// before the checks' last line. It changes no status. Somebody who closes the window while the typing program runs never
+/// sees the last page, which says the same: this is where they read it.
+#[test]
+fn a_picture_that_somebody_ended_is_no_fault_under_a_good_result_alone() {
+    let line = format!("{PICTURE}{TAKEN_BACK}");
+    let line = line.as_str();
+    let (longer, inside) = (format!("{line} by a program"), format!("a: {line}"));
+    let (shorter, another) = (format!("{PICTURE}taken"), format!("{PICTURE}worked"));
+    let late = "kernel: 50 came late (1 s)";
+    let as_expected = (
+        [
+            "kernel: verdict: degraded: 83 of 84 proofs passed; failed: speculation controls",
+            "kernel: RESULT: 83 of 84 checks passed. 1 FAILED, as expected here.",
+        ],
+        "  83 of 84 checks passed. 1 FAILED, as expected here.\n  FAILED: speculation controls\n",
+    );
+    let [started, _, free] = ENDED_WELL_LINES;
+    let well = ENDED_WELL_LINES.to_vec();
+    let with_the_row = || (0, format!("{ENDED_EARLY}{FULL_RECORD}"));
+    let without_it = || (0, FULL_RECORD.to_string());
+    // The lines before the result's, that result, the lines behind the checks' last one, and how a start with a window ends.
+    let cases = [
+        (vec![line], ALL_PASSED, well.clone(), with_the_row()),
+        (vec![line], as_expected, well.clone(), with_the_row()),
+        // Behind the row on a busy computer, if both come.
+        (
+            vec![late, line],
+            ALL_PASSED,
+            well.clone(),
+            (0, format!("{SAYS}{ENDED_EARLY}{FULL_RECORD}")),
+        ),
+        (
+            vec![line],
+            ONE_FAILED,
+            well.clone(),
+            (1, FULL_RECORD.to_string()),
+        ),
+        // More text behind it, or before it, a part of it, and another end of the picture's.
+        (
+            vec![longer.as_str()],
+            ALL_PASSED,
+            well.clone(),
+            without_it(),
+        ),
+        (
+            vec![inside.as_str()],
+            ALL_PASSED,
+            well.clone(),
+            without_it(),
+        ),
+        (
+            vec![shorter.as_str()],
+            ALL_PASSED,
+            well.clone(),
+            without_it(),
+        ),
+        (
+            vec![another.as_str()],
+            ALL_PASSED,
+            well.clone(),
+            without_it(),
+        ),
+        // Only behind the checks' last line, where a program can write it.
+        (
+            vec![],
+            ALL_PASSED,
+            [&[line][..], &well[..]].concat(),
+            without_it(),
+        ),
+        // The window was closed while the program ran.
+        (
+            vec![line],
+            ALL_PASSED,
+            vec![started],
+            (
+                0,
+                format!("{ENDED_EARLY}{STILL_RUNNING}\n{FULL_RECORD}{IF_YOU_CLOSED_IT}"),
+            ),
+        ),
+        // What went wrong behind the result asks for a report all the same.
+        (
+            vec![line],
+            ALL_PASSED,
+            vec![started, A_FAULT, free],
+            (1, format!("{ENDED_EARLY}{AN_ERROR_ENDED_IT}\n{REPORT_IT}")),
+        ),
+    ];
+    in_each_shell_at_once("picture", |tester| {
+        for (before, (record, result), behind, (status, rows)) in &cases {
+            let lines = [&before[..], &record[..], &[LAST_LINE], &behind[..]].concat();
+            let end = format!("{result}{rows}");
+            ends_with(tester, &[], &lines, (*status, &end));
+            // Without a window nobody can have pressed a key. The start ends with its result's own status, and says nothing
+            // of the picture.
+            let slow = if before.contains(&late) { SAYS } else { "" };
+            let own = i32::from(*result == ONE_FAILED.1);
+            let end = format!("{result}{slow}{FULL_RECORD}");
+            ends_with(tester, &["--headless"], &lines, (own, &end));
         }
     });
 }

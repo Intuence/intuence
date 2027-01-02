@@ -238,6 +238,8 @@ fn texts_of(which: Which, stage: Stage, version: &str) -> Texts {
         // The package's kernel goes on after its checks, so its last line about them is not our other kernels'.
         last_line: report::CHECKS_ENDED_LINE.into(),
         late: LATE_TIMER.into(),
+        picture: PICTURE.into(),
+        taken_back: alpha_page::Picture::TakenBack.to_string(),
         timer_wrong: TIMER_WRONG.into(),
         too_little: framekernel::bootproof::TOO_LITTLE_MEMORY.into(),
         too_little_at_most: framekernel::bootproof::TOO_LITTLE_AT_MOST.into(),
@@ -274,6 +276,10 @@ fn texts_of(which: Which, stage: Stage, version: &str) -> Texts {
         stops: STOPS,
     }
 }
+
+/// How the kernel's line begins that says what became of the package's test picture. What follows is the kernel's own word
+/// for it, [`alpha_page::Picture`]'s (TASKS item 425).
+const PICTURE: &str = "intuence-kernel: alpha: the picture: ";
 
 /// The console's two notices that lines of the record were lost, without their LF: the start files look for a line that
 /// begins so (TASKS item 444).
@@ -1043,6 +1049,28 @@ mod tests {
         let page = source("framekernel/src/alpha_page.rs");
         for piece in ["\"{RECORDED_UNCHECKED}{}\"", "\" ({why})\""] {
             assert!(page.contains(piece), "alpha_page.rs does not have {piece}");
+        }
+    }
+
+    /// TASKS item 425: the line by which both start files know that somebody ended the test picture from the keyboard. Its
+    /// last word is the kernel's. Its beginning is the one that every boot of the package's kernel has to show, with the word
+    /// for a picture that worked. So a kernel that no longer writes it so turns those boots red.
+    #[test]
+    fn the_line_on_a_picture_that_somebody_ended_is_the_kernel_s() {
+        let texts = texts();
+        assert_eq!(texts.taken_back, "taken back");
+        let worked = format!("{PICTURE}{}", alpha::WORKED.picture);
+        let boot = alpha::scenario(&Settings::default().of_the_package());
+        let asked = boot.markers.iter().filter(|line| **line == worked).count();
+        assert_eq!(asked, 1, "{worked:?}");
+        let line = format!("{PICTURE}{}", texts.taken_back);
+        for (name, times) in [("start.sh", 0), ("start.cmd", 2)] {
+            let files = alpha_package::launcher::write(&texts);
+            let file = files.iter().find(|file| file.name == name).expect(name);
+            let text = String::from_utf8(file.bytes.clone()).expect("UTF-8");
+            assert!(text.contains(PICTURE), "{name}");
+            // `start.sh` asks for the beginning, and then for the word behind it, each between quotation marks of its own.
+            assert_eq!(text.matches(&line).count(), times, "{name}");
         }
     }
 

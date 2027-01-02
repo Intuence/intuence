@@ -334,6 +334,12 @@ set "unchecked="
 for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@UNCHECKED@" @LOG@^"') do if not defined unchecked if %%a lss %until% set "unchecked=%%b"
 set "other="
 for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@UNCHECKED@" @LOG@^"') do if %%a lss %until% set "other=%%b"
+rem Whether somebody ended the test picture from the keyboard, which is no fault (TASKS item 425). The last page says so too,
+rem but it comes behind the typing program, where a person may have closed the window. That line of the record's counts as a
+rem whole, and before the checks' last line alone, and no word of it is kept. Without a window nobody can have done it.
+set "taken_back="
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@PICTURE@@TAKEN_BACK@" @LOG@^"') do if %%a lss %until% if "%%b"=="@PICTURE@@TAKEN_BACK@" set "taken_back=yes"
+if "%window%"=="no" set "taken_back="
 rem The record's text, read above with delayed expansion off, is touched from here to :told only under it, so that
 rem it is never read again as a command, and is said in the printable characters alone (TASKS items 385 and 392).
 setlocal EnableDelayedExpansion
@@ -379,7 +385,8 @@ call :not_checked other
 rem Two results are good, and only they give the status 0: every check passed, or whatever did not was expected here. Any
 rem other leaves it 1, so one that asks for a report or for a new start, one that is not whole, none at all, and one that
 rem a later system brings (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it
-rem is said only under those two. What ends as below has nothing left once all up to there is taken away.
+rem is said only under those two, and so is the picture's row (TASKS item 425). What ends as below has nothing left once
+rem all up to there is taken away.
 if not defined result goto told
 if "!result:*@EXPECTED@=!"=="" goto late
 if not "!result:~@RESULT_LENGTH@!"=="@PASSED@" goto told
@@ -388,6 +395,7 @@ if not "!result:~@RESULT_LENGTH@!"=="@PASSED@" goto told
 echo   Your computer was probably busy or slow, so some checks took longer.
 echo   That is no fault.
 :good
+if defined taken_back echo   The test picture was ended early from the keyboard. That is no fault.
 endlocal
 set "status=0"
 goto kept
@@ -532,12 +540,15 @@ if "%size%"=="0" echo It had not finished, and had written no record yet.
 if not "%size%"=="0" echo It had not finished. Its record, @LOG@, says how far it came.
 exit /b
 rem The window is gone, and the record gives no reason. Here alone nothing may be wrong, and the rows say that before they
-rem ask whether something was (TASKS item 428).
+rem ask whether something was (TASKS item 428). What to do after Ctrl, Alt and Delete is advice, so a file that was changed
+rem does not say that (TASKS item 425).
 :window_closed
 echo(
 echo There is no result, because the window closed before it came.
 echo If you closed it to leave, nothing is wrong.
+echo Ctrl, Alt and Delete can restart the simulated computer, and the window closes.
 if defined changed goto changed_rows
+echo If you pressed them, please start it again.
 if "%size%"=="0" goto closed_unrecorded
 echo Did it close by itself, had no new dot come for @QUIET_WORDS@, or had its page
 echo given way to small technical lines? Then please keep @LOG@, which

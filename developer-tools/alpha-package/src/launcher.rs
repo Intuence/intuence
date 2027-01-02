@@ -236,6 +236,11 @@ pub struct Texts {
     pub last_line: String,
     /// What the record says of a timer whose interrupts came late, which a slow or busy computer does.
     pub late: String,
+    /// How the line of the record begins that says what became of the test picture (TASKS item 425).
+    pub picture: String,
+    /// What follows that, whole, where somebody ended the picture from the keyboard. That is no fault, and in a start with
+    /// a window the start files say so under a good result.
+    pub taken_back: String,
     /// How the record's line ends in which the system refused its timer, with the colon before it. A busy or slow
     /// computer can make it do that, and the terminal says so in place of the rows for any start that ended early
     /// (TASKS item 269).
@@ -335,6 +340,8 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@VERDICT@", texts.verdict.clone()),
         ("@LAST_LINE@", texts.last_line.clone()),
         ("@LATE@", texts.late.clone()),
+        ("@PICTURE@", texts.picture.clone()),
+        ("@TAKEN_BACK@", texts.taken_back.clone()),
         ("@TIMER_WRONG@", texts.timer_wrong.clone()),
         (
             "@TIMER_WORDS@",
@@ -723,6 +730,8 @@ mod tests {
             verdict: "kernel: result: ".into(),
             last_line: "kernel: the end".into(),
             late: "came late".into(),
+            picture: "kernel: picture: ".into(),
+            taken_back: "taken back".into(),
             timer_wrong: ": the timer is wrong".into(),
             too_little: "kernel: too little memory: ".into(),
             too_little_at_most: " MiB at most, and the checks need ".into(),
@@ -1137,7 +1146,7 @@ goto stopped
             "if defined parts set \"parts=!parts:~11!\"\ncall :printable parts 8191\nif defined parts echo(  Did not work, or was not tested: !parts!\n",
             "if not defined result goto told\nif \"!result:*as expected.=!\"==\"\" goto late\nif not \"!result:~12!\"==\"All passed.\" goto told\n:late\n",
             "/l /c:\"came late\" intuence-log.txt >nul 2>nul || goto good\necho   Your computer ",
-            "\n:good\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\n",
+            "\n:good\nif defined taken_back echo   The test picture was ended early from the keyboard. That is no fault.\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\n",
             "\necho The full record is in ",
         ];
         let mut rest = windows.as_str();
@@ -1148,6 +1157,113 @@ goto stopped
         assert!(script.contains(
             "    outcome=1\n    case $result in\n    'All passed.' | *'as expected.')\n        outcome=0\n        ! recorded 'came late' ||\n"
         ));
+    }
+
+    /// What both start files say of a window that is gone before the result, to whoever pressed Ctrl, Alt and Delete, in the
+    /// HCI Architect's words (TASKS item 425).
+    const KEYS_ROWS: [&str; 2] = [
+        "Ctrl, Alt and Delete can restart the simulated computer, and the window closes.",
+        "If you pressed them, please start it again.",
+    ];
+    /// And of a test picture that somebody ended from the keyboard.
+    const TAKEN_BACK_ROW: &str =
+        "  The test picture was ended early from the keyboard. That is no fault.";
+
+    /// TASKS item 425: both files say these three rows letter for letter. The second one is advice, so `start.sh` has it
+    /// twice, with a record and without one, each time as the first row of what a file that was changed does not say.
+    #[test]
+    fn both_start_files_have_the_same_rows_on_keys_that_somebody_pressed() {
+        let script = text("start.sh");
+        let batch = windows();
+        let [restart, again] = KEYS_ROWS;
+        for row in [restart, again, TAKEN_BACK_ROW] {
+            assert!(row.len() <= 79, "{row}");
+        }
+        for (piece, times) in [
+            (format!("say \"{restart}\"\n"), 1),
+            (format!("advice \"{again}\" \\\n"), 2),
+            (format!("say \"{TAKEN_BACK_ROW}\"\n"), 1),
+        ] {
+            assert_eq!(script.matches(&piece).count(), times, "start.sh: {piece}");
+        }
+        for piece in [
+            format!("\necho {restart}\n"),
+            format!("\necho {again}\n"),
+            format!("\nif defined taken_back echo {TAKEN_BACK_ROW}\n"),
+        ] {
+            assert_eq!(batch.matches(&piece).count(), 1, "start.cmd: {piece}");
+        }
+    }
+
+    /// TASKS item 425: `start.cmd` says that somebody ended the test picture from the keyboard under a good result alone, and
+    /// only in a start with a window. The record's line counts as a whole, and before the checks' last line. So nothing that
+    /// a program writes behind that one brings the row.
+    fn an_ended_picture_is_told_of(script: &str) -> Result<(), String> {
+        let numbered = once(script, "\nset /a until=at >nul\n")?;
+        let asked = once(
+            script,
+            "\nset \"taken_back=\"\nfor /f \"tokens=1* delims=:\" %%a in ('^\"\"%system%\\findstr.exe\" /n /b /l /c:\"kernel: picture: taken back\" intuence-log.txt^\"') do if %%a lss %until% if \"%%b\"==\"kernel: picture: taken back\" set \"taken_back=yes\"\nif \"%window%\"==\"no\" set \"taken_back=\"\n",
+        )?;
+        let said = once(
+            script,
+            &format!(
+                "\n:good\nif defined taken_back echo {TAKEN_BACK_ROW}\nendlocal\nset \"status=0\"\n"
+            ),
+        )?;
+        if numbered > asked || asked > said {
+            return Err("the picture's line is not asked for in its place".into());
+        }
+        if script.matches("taken_back").count() != 4 || script.matches(TAKEN_BACK_ROW).count() != 1
+        {
+            return Err("the picture's row hangs on something else too".into());
+        }
+        Ok(())
+    }
+
+    /// Each fault here names the record or the start that shows it to a person.
+    #[test]
+    fn the_windows_file_tells_of_a_picture_that_somebody_ended() {
+        let row = format!("\nif defined taken_back echo {TAKEN_BACK_ROW}\n");
+        holds_and_catches(
+            an_ended_picture_is_told_of,
+            &[
+                ("no row: the line, and a good result", planted(&row, "\n")),
+                (
+                    "a line that goes on: more text behind it",
+                    planted(
+                        " if \"%%b\"==\"kernel: picture: taken back\" set \"taken_back=yes\"",
+                        " set \"taken_back=yes\"",
+                    ),
+                ),
+                (
+                    "a program's line: the line only behind the checks' last one",
+                    planted(
+                        " if %%a lss %until% if \"%%b\"==\"kernel: picture: ",
+                        " if \"%%b\"==\"kernel: picture: ",
+                    ),
+                ),
+                (
+                    "a start without a window: the line, with --headless",
+                    planted("\nif \"%window%\"==\"no\" set \"taken_back=\"\n", "\n"),
+                ),
+                (
+                    "a result that asks for a report: the line, and one check failed",
+                    planted("\n:told\nendlocal\n", &format!("\n:told{row}endlocal\n")),
+                ),
+                (
+                    "before a busy computer's rows: the line, and a late timer",
+                    windows().replacen(&row, "\n", 1).replacen(
+                        "\n:late\n",
+                        &format!("\n:late{row}"),
+                        1,
+                    ),
+                ),
+                (
+                    "a value of the caller's: no such line, and the name set before the start",
+                    planted("\nset \"taken_back=\"\nfor /f ", "\nfor /f "),
+                ),
+            ],
+        );
     }
 
     /// The checks that could not be measured, in both files: named after the parts that did not work, with the rows
@@ -1649,7 +1765,17 @@ goto stopped
                 ("any other ending", unasked("echo Did it end by itself")),
                 (
                     "a window that is gone",
-                    unasked("if \"%size%\"==\"0\" goto closed_unrecorded"),
+                    planted(
+                        "if defined changed goto changed_rows\necho If you pressed them, please start it again.\nif \"%size%\"==\"0\" goto closed_unrecorded",
+                        "if \"%size%\"==\"0\" goto closed_unrecorded",
+                    ),
+                ),
+                (
+                    "the row on the three keys, before the question",
+                    planted(
+                        "if defined changed goto changed_rows\necho If you pressed them, please start it again.\n",
+                        "echo If you pressed them, please start it again.\nif defined changed goto changed_rows\n",
+                    ),
                 ),
                 (
                     "a window that is gone, without a record",
@@ -2738,7 +2864,7 @@ goto stopped
             "goto kept\n",
             "\nset \"alone=\"\nset \"status=1\"\nset \"interrupted=\"\nset \"after=\"\n",
             "\nif not defined result goto told\nif \"!result:*as expected.=!\"==\"\" goto late\nif not \"!result:~12!\"==\"All passed.\" goto told\n:late\n",
-            "\n:good\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\n",
+            "\n:good\nif defined taken_back echo   The test picture was ended early from the keyboard. That is no fault.\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\n",
             "\nif defined interrupted set \"status=130\"\n",
             "\n:stopped\nset \"status=1\"\n",
             "\n:report_it\nset \"status=1\"\necho Please keep intuence-log.txt, in this folder, and report it.\n",
@@ -2936,7 +3062,7 @@ goto stopped
         }
         for rows in [
             "\n:stopped_early\nif \"%size%\"==\"0\" echo It had not finished, and had written no record yet.\nif not \"%size%\"==\"0\" echo It had not finished. Its record, intuence-log.txt, says how far it came.\nexit /b\n",
-            "\n:window_closed\necho(\necho There is no result, because the window closed before it came.\necho If you closed it to leave, nothing is wrong.\nif defined changed goto changed_rows\nif \"%size%\"==\"0\" goto closed_unrecorded\necho Did it close by itself, had no new dot come for 2 minutes, or had its page\necho given way to small technical lines? Then please keep intuence-log.txt, which\necho says how far it came, and try again: each start is a new one.\necho If that happens again, please report it. START-HERE.txt says how.\nexit /b\n",
+            "\n:window_closed\necho(\necho There is no result, because the window closed before it came.\necho If you closed it to leave, nothing is wrong.\necho Ctrl, Alt and Delete can restart the simulated computer, and the window closes.\nif defined changed goto changed_rows\necho If you pressed them, please start it again.\nif \"%size%\"==\"0\" goto closed_unrecorded\necho Did it close by itself, had no new dot come for 2 minutes, or had its page\necho given way to small technical lines? Then please keep intuence-log.txt, which\necho says how far it came, and try again: each start is a new one.\necho If that happens again, please report it. START-HERE.txt says how.\nexit /b\n",
             "\n:closed_unrecorded\nif defined changed goto changed_rows\necho It had written no record yet. If it closed by itself, or had shown nothing\necho for 2 minutes, please start it again: each start is a new one.\necho If that happens again, please report it. START-HERE.txt says how.\nexit /b\n",
             "\n:stopped_after\necho(\necho The System finished its checks, and then it stopped by itself.\necho That is a fault, even if every check passed.\necho What it said last is at the end of its record, intuence-log.txt.\nif defined gaps echo   The end of the record is missing some lines.\nif defined changed goto changed_rows\necho Please keep that file and report it. START-HERE.txt says how.\nexit /b\n",
         ] {

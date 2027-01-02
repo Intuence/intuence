@@ -10,6 +10,9 @@
 //! open. Afterwards every file of the package is as it was, and beside them are only the folder
 //! `run` and the records.
 //!
+//! **And of the program in it,** before any start: it is the ordinary build's of this run, and not the twin that our own
+//! tests type into, by the SHA-256 of whole files ([`its_program`]; TASKS item 425).
+//!
 //! **And of the starts that must not work:** one beside another, one that a signal ends, one with
 //! another build's list of files, one with a changed file, and one whose changed kernel has its
 //! number in the manifest too, which the loader refuses.
@@ -1965,6 +1968,8 @@ pub(crate) fn run(settings: &Settings) -> Result {
     let package = package::build()?;
     let work = target_dir().join("package").join(FOLDER);
     let tester = Tester::unpacked(&package, settings, &work)?;
+    // Before any start: a package with the wrong program is refused by its numbers, whatever its starts would say.
+    its_program::check(&tester.folder).map_err(|e| format!("package-test: {e}"))?;
     package_lines::run(&package, &work).map_err(|e| format!("package-test: {e}"))?;
     tester.run().map_err(|e| format!("package-test: {e}"))
 }
@@ -5026,6 +5031,8 @@ mod control_line;
 /// Its tests run the job's own script, with functions of bash in the place of programs.
 #[cfg(all(test, unix))]
 mod installer;
+
+mod its_program;
 
 #[cfg(test)]
 mod paths;

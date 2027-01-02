@@ -2154,16 +2154,18 @@ impl Tester<'_> {
             .stderr(errors)
             .spawn()
             .map_err(|e| format!("cannot start the package: {e}"))?;
+        let began = Instant::now();
         Ok(Start {
             pid: child.id(),
             running: Some(Running::new(child, shown)),
             over: None,
             said: self.said.clone(),
             record,
-            began: Instant::now(),
+            began,
             since: turns::now(),
             until: self.settings.boot_timeout(),
             qemus: Vec::new(),
+            computer: this_computer::Watch::since(began),
         })
     }
 
@@ -4006,6 +4008,8 @@ struct Start {
     until: Duration,
     /// Each QEMU that was seen beneath it: its number and its command line.
     qemus: Vec<(u32, String)>,
+    /// How late this computer is while the start runs (TASKS item 460). Nothing is judged by it.
+    computer: this_computer::Watch,
 }
 
 impl Start {
@@ -4049,6 +4053,7 @@ impl Start {
                 && let Some(running) = self.running.take()
             {
                 drop(running.release());
+                self.computer.stop();
             }
         }
         Ok(self.over)
@@ -4238,14 +4243,20 @@ impl Start {
             Some(Err(left)) => format!("{error}; and {left}"),
             _ => error,
         };
+        eprintln!("{}", self.said_in_full());
+        error
+    }
+
+    /// All that was said in this start, and how late this computer was while it ran (TASKS item 460).
+    fn said_in_full(&mut self) -> String {
+        let computer = self.computer.line().unwrap_or_default();
         let qemu = self.record.with_file_name(RUN_FOLDER).join("qemu-said.txt");
-        eprintln!(
-            "--- the start file ---\n{}\n--- the record ---\n{}\n--- QEMU ---\n{}",
+        format!(
+            "--- the start file ---\n{}\n--- the record ---\n{}\n--- this computer ---\n{computer}\n--- QEMU ---\n{}",
             self.words(),
             self.log(),
             fs::read_to_string(qemu).unwrap_or_default()
-        );
-        error
+        )
     }
 }
 
@@ -5041,6 +5052,8 @@ mod paths;
 #[cfg(any(unix, test))]
 mod refusal_picture;
 
+mod this_computer;
+
 /// Its starts run on Windows alone too, and its table and its judge are tested on every system.
 #[cfg(any(windows, test))]
 mod typing_records;
@@ -5508,6 +5521,49 @@ mod tests {
         );
         let own = format!("{words}Processor: this computer's own, through KVM.\n");
         assert_eq!(chosen(&own).unwrap().accel, Accel::Kvm);
+    }
+
+    /// TASKS item 460: what is printed of a refused start says behind its record how late this computer was. How late is
+    /// not asked here. The start is made up: it never ran, and has only what its two files say.
+    #[test]
+    fn a_refused_start_says_how_late_this_computer_was() {
+        let folder = env::temp_dir().join(format!("a refused start {}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        let (said, record) = (folder.join("said.txt"), folder.join(LOG));
+        fs::write(
+            &said,
+            "QEMU: 11.2.0. Intuence Operating System was tested with it.\nProcessor: QEMU's software processor, which is slower.\n",
+        )
+        .unwrap();
+        fs::write(&record, "the record's last line\n").unwrap();
+        let began = Instant::now();
+        let mut start = Start {
+            pid: 0,
+            running: None,
+            over: None,
+            said,
+            record,
+            began,
+            since: 0,
+            until: Duration::ZERO,
+            qemus: Vec::new(),
+            computer: this_computer::Watch::since(began),
+        };
+        let said = start.said_in_full();
+        fs::remove_dir_all(&folder).unwrap();
+        let (before, behind) = said.split_once("\n--- this computer ---\n").unwrap();
+        assert!(
+            before.trim_end().ends_with("the record's last line"),
+            "{said}"
+        );
+        assert!(
+            behind.starts_with("xtask: package-test: this computer"),
+            "{said}"
+        );
+        assert!(
+            behind.contains("nothing is judged by it (TASKS item 460)\n--- QEMU ---\n"),
+            "{said}"
+        );
     }
 
     /// The start files look for the end of the kernel's own line that refuses its timer, and so does every boot that

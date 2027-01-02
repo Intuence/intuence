@@ -6,8 +6,9 @@ already built as a tester starts it, with the package's own `start.sh`, and writ
 person, with what it saw.
 
 It is a host tool, never part of Intuence Operating System. It is std only: no third-party crate
-and no first-party one. It builds nothing, and `cargo xtask` never calls it. It runs on macOS and
-on Linux. Elsewhere it compiles, says so, and exits non-zero.
+and no first-party one. It builds nothing, and `cargo xtask` never runs it: its `package-test` borrows
+the search for what was typed, and nothing else. It runs on macOS and on Linux. Elsewhere it compiles,
+says so, and exits non-zero.
 
 ## What it does
 

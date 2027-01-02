@@ -10,6 +10,9 @@
 //! open. Afterwards every file of the package is as it was, and beside them are only the folder
 //! `run` and the records.
 //!
+//! **And of the program in it,** before any start: it is the ordinary build's of this run, and not the twin that our own
+//! tests type into, by the SHA-256 of whole files ([`its_program`]; TASKS item 425).
+//!
 //! **And of the starts that must not work:** one beside another, one that a signal ends, one with
 //! another build's list of files, one with a changed file, and one whose changed kernel has its
 //! number in the manifest too, which the loader refuses.
@@ -1965,6 +1968,8 @@ pub(crate) fn run(settings: &Settings) -> Result {
     let package = package::build()?;
     let work = target_dir().join("package").join(FOLDER);
     let tester = Tester::unpacked(&package, settings, &work)?;
+    // Before any start: a package with the wrong program is refused by its numbers, whatever its starts would say.
+    its_program::check(&tester.folder).map_err(|e| format!("package-test: {e}"))?;
     package_lines::run(&package, &work).map_err(|e| format!("package-test: {e}"))?;
     tester.run().map_err(|e| format!("package-test: {e}"))
 }
@@ -3174,8 +3179,9 @@ impl Tester<'_> {
     }
 
     /// TASKS item 444: somebody types into the program that starts behind the checks, in a start with a window, by the
-    /// start file and the real QEMU. The steps are [`typed_start`]'s: a word, Esc, and Esc once more at the question, each
-    /// once the screen is the page that the program has to show. Then the last page comes back, and the window is closed.
+    /// start file and the real QEMU. The steps are [`typed_start`]'s, as QA's row T1 has them: a line, Enter, a word and
+    /// Backspace, then Esc, and Esc once more when the question has stood for a second, each once the screen is the page
+    /// that the program has to show. Then the last page comes back, and the window is closed.
     /// The start gives the good result with its status, and says nothing about the program, which ended as it should. The
     /// record is held to the program's three lines, and what was typed stands nowhere in it. The window is the stand-in's,
     /// as in [`Tester::holds_a_refusal_in_a_window`], and on Windows, where that can't run, the start file's own QEMU has
@@ -3186,7 +3192,7 @@ impl Tester<'_> {
         );
         self.typed_start()?;
         println!(
-            "xtask: package-test: in a window, typed into: the program showed the word and its question, and ended at the second Esc; the last page came back, and what was typed stands nowhere in the record"
+            "xtask: package-test: in a window, typed into: the program showed the line and the word, the word without the letter that Backspace took back, and its question, and ended at the second Esc; the last page came back, and what was typed stands nowhere in the record"
         );
         Ok(())
     }
@@ -3231,14 +3237,14 @@ impl Tester<'_> {
             start: &mut *start,
             began: Instant::now(),
         };
-        typed_start::type_into(&mut machine, typed_start::By::PACKAGE)?;
+        typed_start::type_into(&mut machine, typed_start::By::TESTER)?;
         let log = start.log();
         let last = monitor.picture(&picture, &|image| alpha::shows_last(image, &log))?;
         alpha::shows_last(&last, &log)?;
         monitor.end()?;
         let status = start.ends_soon("QEMU ended on \"quit\"")?;
         let finished = self.whole(start, status)?;
-        typed_start::check(&finished.log, typed_start::By::PACKAGE)?;
+        typed_start::check(&finished.log, typed_start::By::TESTER)?;
         // Between the result and this row [`tells`] lets no other one stand.
         let words = start.words();
         if !ends_with_the_full_record(&words, cfg!(windows)) {
@@ -5025,6 +5031,8 @@ mod control_line;
 /// Its tests run the job's own script, with functions of bash in the place of programs.
 #[cfg(all(test, unix))]
 mod installer;
+
+mod its_program;
 
 #[cfg(test)]
 mod paths;

@@ -318,9 +318,14 @@ fn check_same(file: &[u8], again: &[u8]) -> Result {
     ))
 }
 
+/// The signed image of `medium`'s program, as this run built it.
+pub(crate) fn signed_for(medium: Medium) -> Result<&'static [u8]> {
+    Ok(&images(medium)?.signed)
+}
+
 /// The signed image of our own medium's program.
 pub(crate) fn signed() -> Result<Vec<u8>> {
-    Ok(images(Medium::Ours)?.signed.clone())
+    Ok(signed_for(Medium::Ours)?.to_vec())
 }
 
 fn replace(directory: &Path, bytes: &[u8]) -> Result {

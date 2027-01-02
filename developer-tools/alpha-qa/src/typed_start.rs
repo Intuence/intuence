@@ -27,9 +27,8 @@ use crate::ppm::Image;
 use crate::program_lines;
 use crate::record::Record;
 use crate::report::Outcome;
-use crate::typed_search::{
-    Arrival, Look, Times, WORDS, Word, Written, judge, open_finds, stands_before, tell,
-};
+use crate::typed_files::{Arrival, Look, Times, Written, judge, open_finds, stands_before, tell};
+use crate::typed_search::{WORDS, Word};
 use crate::typed_settle::{Start, settle};
 use crate::{Error, Result, error};
 

@@ -18,7 +18,7 @@
   <a href="docs/ALPHA_PLAN.md"><b>The plan, alpha by alpha</b></a> ·
   <a href="PROGRESS.md">Progress</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
-  <a href="https://intuence.github.io/intuence/">Website</a>
+  <a href="https://intuence.systems/">Website</a>
 </p>
 
 > **It is in early development and not ready for real use.** So far it runs only in a virtual machine. Alpha 1, an early test version, is out: [the guide for testers](docs/ALPHA_TEST_GUIDE.md) says how to get it and start it.

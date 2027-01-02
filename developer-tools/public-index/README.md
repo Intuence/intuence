@@ -27,12 +27,11 @@ browser.
   address, and none holds a script, an inline style or a form. There is no analytics and no tracker
   (CLAUDE.md §61). Links to GitHub are ordinary links, which the reader chooses to follow.
 - **Links that hold at any address** (TASKS item 344). A page names its stylesheet, its icon, its images and
-  the other pages by the way from itself, such as `../../tree/docs/`. So the site looks right below
-  `/intuence/` and at a domain's root alike. The canonical addresses, `og:url`, `og:image` and the sitemap's
-  addresses have to be full ones, and come from `BASE_URL`. The page for a wrong address is served at any
-  depth, where no such way holds. Until the site is at a domain of its own, that page asks for its
-  stylesheet and its icon at both places, one of which is there, and its links are full addresses. Of two
-  icons that fit alike a browser takes the last (HTML Standard, link type `icon`), so today's place stands last.
+  the other pages by the way from itself, such as `../../tree/docs/`. So the site looks right at a domain's
+  root and below a folder alike. The canonical addresses, `og:url`, `og:image`, the sitemap's addresses and
+  the one in `robots.txt` have to be full ones, and come from `BASE_URL`. The page for a wrong address is
+  served at any depth, where no such way holds. The site is at the root of its own domain, so that page names
+  everything from there, such as `/#files`. Below a folder it would have neither its style nor its links.
 - **The architecture diagrams** (TASKS item 377) are `docs/assets/architecture-layers.svg` and
   `docs/assets/architecture-startup.svg`, published as the repository has them and kept nowhere else:
   `files.json` names them beside the brand's two images. The home page shows both, with their alt text,
@@ -72,7 +71,7 @@ browser.
 
 Task `PUBLIC-INDEX-2026-11-24`: make the public repository's appropriate files
 available as linked static HTML with an XML sitemap, at
-<https://intuence.github.io/intuence/>. The repository owner requested this
+<https://intuence.systems/> (TASKS item 344). The repository owner requested this
 implementation and Pages/Search Console configuration on 2026-11-24.
 This host-only publishing tool changes no OS format, runtime dependency, release
 version or requirement-completion claim.
@@ -107,8 +106,8 @@ version or requirement-completion claim.
   missing/duplicate/mismatched metadata and failed checks refuse publication.
   Before making this repository private, disable or
   unpublish Pages separately: skipping a workflow does not remove an older site.
-- The artifact contains only generated HTML, the one generated stylesheet, its four images, a sitemap and
-  `.nojekyll`. It never
+- The artifact contains only generated HTML, the one generated stylesheet, its four images, a sitemap,
+  `robots.txt` and `.nojekyll`. It never
   uploads the checkout. Pull requests test/build without Pages write permission;
   deployment runs only from `main`. Actions are pinned by commit. The deploy job
   alone receives `pages: write` and `id-token: write`; no account secret is used.
@@ -132,7 +131,8 @@ compilation and require network access only to confirm public visibility.
 
 Tests exercise the actual Git-blob reader and output: unlisted/untracked/local
 files, symlinks, path restrictions, secrets, binary/oversize files, LFS pointers,
-HTML injection, URL encoding, sitemap coverage, complete internal-link reachability,
+HTML injection, URL encoding, sitemap coverage, the site's address wherever a full one is needed, the
+whole text of `robots.txt`, complete internal-link reachability,
 old-artifact refusal, private/unknown repository checks, the four images and the refusal of any other or
 of an SVG that could load or run something, the architecture diagrams on the home page,
 the page of a file that is too large, the progress figures and the name. Two additional tests
@@ -141,10 +141,12 @@ that every page carries the policy first and loads only the site's own styleshee
 no script, inline style, frame or form, even when a file's own text holds them; that the stylesheet names
 no other address, keeps to its size, and moves only for a reader who has not asked for less motion; the
 contrast of every pair of colours, with a control that fails; the way down to a file and a folder, with
-names escaped; and the home page's weight, with a build over its budget warned and still published. Two more
-(TASKS item 344) serve the built site on this computer alone, at 127.0.0.1, once below `/intuence/` and once at
-the root. The first follows every link, stylesheet, icon and image from the home page, and asks for wrong
-addresses at two depths. The second is its control: a site with full addresses, which has to fail.
+names escaped; and the home page's weight, with a build over its budget warned and still published. Three more
+are TASKS item 344's. Two serve the built site on this computer alone, at 127.0.0.1, once at the root and once
+below `/intuence/`. The first follows every link, stylesheet, icon and image from the home page, and asks for
+wrong addresses at two depths, at the root alone, since the site is there. The second is its control: a site
+with full addresses, which has to fail. The third is the control of the address check: a site built for either
+of the two hosts it had before, or with one link to them, has to fail that check.
 
 The Pages setting must use **GitHub Actions**. The existing CI and raw Markdown
 `docs/` tree are preserved. The public-index workflow runs on every `main` push,
@@ -154,9 +156,10 @@ Protect the `github-pages` environment so only `main` can deploy.
 
 ## Search Console and crawling
 
-Use a URL-prefix property for <https://intuence.github.io/intuence/>, verify
+Use a URL-prefix property for <https://intuence.systems/>, verify
 the homepage's `google-site-verification` tag, and submit `sitemap.xml` there.
 The token in `files.json` is a public verification tag, not a login credential.
+There is one and not two, since the earlier address only leads on to this one now.
 Keep it in deployed HTML to retain verification. Do not try to verify ownership
 of `github.com` or of another repository.
 
@@ -166,12 +169,14 @@ visible text and ordinary HTML links. There is no JavaScript requirement,
 `noindex` and is omitted from the sitemap. No artificial modification dates,
 ranking claims, AI-specific markup or sitemap-ping requests are generated.
 
-This project cannot set the hostname's root `/robots.txt` through a project
-subdirectory. A file at `/intuence/robots.txt` would not control crawling, so
-none is generated. Check <https://intuence.github.io/robots.txt> after
-deployment. A genuine 404 there normally permits crawling; a disallow rule or
-server failure must be investigated. Submit the project sitemap directly in
-Search Console instead of claiming a project-local robots file advertises it.
+The site is at its host's root, so the build writes a `robots.txt` (TASKS item 344):
+every path may be crawled, and it names the sitemap. Below `/intuence/`, where the
+site was until then, such a file would not have controlled crawling, since one counts
+only at the root of the host that serves it (RFC 9309). A wrong rule in it, such as
+`Disallow: /`, would keep search engines from reading the site while every page looks
+right, so a test holds its whole text. Check <https://intuence.systems/robots.txt> after
+a deployment: a disallow rule or a server failure must be investigated. Submit the
+sitemap in Search Console too.
 
 Google decides which URLs to crawl, index, canonicalize and show. A sitemap and
 an indexing request are hints. GitHub's own file URLs remain under GitHub's
@@ -202,6 +207,10 @@ The links that hold at any address, and their tests (TASKS item 344), 2026-12-30
 C2). Original code with the standard library alone. No source was copied, and no dependency was added. No
 person has reviewed it.
 
+The site's own domain, its `robots.txt` and the check of its address (TASKS item 344), 2027-01-02: the same
+session. `robots.txt` and the check began in pull request 422, which another Claude session wrote. No source
+was copied, and no dependency was added. No person has reviewed it.
+
 The first Pages build and its retry on 2026-11-24 passed the eight original tests
 but stopped at GitHub's anonymous API rate limit (HTTP 403). The fallback above
 was added for that observed failure; all ten tests pass, including rejection of
@@ -215,6 +224,13 @@ Official documentation consulted on 2026-11-24:
 - [Google sitemap construction/submission](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap)
 - [Google robots.txt scope](https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec)
 - [Google AI features and websites](https://developers.google.com/search/docs/appearance/ai-features)
+
+Consulted on 2026-12-13, for the move to the site's own domain (TASKS item 344):
+
+- [Managing a custom domain for GitHub Pages](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site):
+  a site that a workflow of one's own publishes needs no `CNAME` file.
+- [Verifying a custom domain for GitHub Pages](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages)
+  and [HTTPS for GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https).
 
 Consulted on 2026-12-14, for the design:
 

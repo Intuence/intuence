@@ -5320,3 +5320,42 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none to the system, by construction.
 - **Checked against:** `CLAUDE.md` 7.14 §1 ("Reserve the owner's decisions") and §80; items 440, 441 and 615. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS items 354 and 425; the list of items without rows in `docs/requirements/README.md`.
+
+### Too little memory at the kernel's first step, in a file built for it (item 666): your answer, 2027-01-02
+
+| # | Question | Answer |
+|---|---|---|
+| 666, answered | May the test for too little memory at the kernel's first step count as passed for Alpha 2 if a specially built copy passes it: "Yes, count it" or "No, keep it open"? | **"Yes, count it"** |
+
+- **What you were told first:** a special copy is built whose kernel is told that it has too little memory at exactly that step. The real start file has to show the right text for it. The report says plainly that the copy was built for the test, and that the real file can't reach that place.
+- **Why the real file can't:** on 2027-01-01 the package of `main` was started with each size of memory from 64 to 76 MiB, thirteen in all. Up to 69 MiB the loader ended the start first. From 70 MiB on the kernel had enough for its first step.
+- **What it decides:** that one place of row E5 in QA's list counts as passed for Alpha 2, and for Alpha 2 alone, if the copy built from Alpha 2's own source passes it.
+- **The real file's own row stays.** Each size is still started each time. If one comes to that place with a later kernel, the copy no longer counts, and the real file's row asks for it again. The test tool holds that by itself.
+- **It is no pattern for other tests,** as items 627 and 663 weren't: the next part that can't be run on the tested file is a new question for you. And it is no word to publish.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction.
+- **Checked against:** `CLAUDE.md` 7.14 §1 ("Reserve the owner's decisions", "Require evidence for accuracy") and §76; items 440, 622, 627 and 663. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 425; the list of items without rows in `docs/requirements/README.md`.
+
+### The website's new address in Google's search (item 667): your answer, 2027-01-02
+
+| # | Question | Answer |
+|---|---|---|
+| 667, answered | May I register intuence.systems in your Google Search Console today? | **"Yes, register it"** |
+
+- **What it decides:** the new address is registered for Google's search. A public code on the home page shows Google that the site is the project's. The earlier address's code goes, since that address only leads on to the new one.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction.
+- **Checked against:** `CLAUDE.md` 7.14 §1 ("Reserve the owner's decisions") and §61; items 440, 615 and 641. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 344; the list of items without rows in `docs/requirements/README.md`.
+
+### What testers read in the start file and in START-HERE.txt (item 668): your answer, 2027-01-02
+
+| # | Question | Answer |
+|---|---|---|
+| 668, answered | Are these sentences fine for testers, or do you want any other words? | **"Fine as they are"** |
+
+- **What you had before you, letter for letter:** the start file's rows on a Mac with a window, and its closing rows with the result, without the first line with the version and the five rows on QEMU, the processor and the window's shape, which you were told of. Then the two rows on Ctrl, Alt and Delete; "The test picture was ended early from the keyboard. That is no fault."; and in `START-HERE.txt` the row on the icon in the Dock and the two rows on a Delete key that does nothing.
+- **What it decides:** these words are settled for Alpha 2. If one of them still changes, you see the new one before the file is built.
+- **What it doesn't cover:** the rows of `start.cmd`, those of `--full-screen` and `--headless`, and the ones after a failure. You weren't shown them, and no text says that you read them.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction.
+- **Checked against:** `CLAUDE.md` 7.14 §1 ("Reserve the owner's decisions") and §85; items 440, 615 and 622. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 425; the list of items without rows in `docs/requirements/README.md`.

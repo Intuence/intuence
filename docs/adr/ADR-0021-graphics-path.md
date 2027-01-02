@@ -174,7 +174,7 @@ The process is made and its file mapped, and the start record's place and size a
 |---|---|
 | `not started, because its check failed` | P2's check failed |
 | `not started, because a check that it rests on failed` | one of P1's four |
-| `not on this screen: ` and the sizes | the screen is outside P1's bounds |
+| `not on this screen: ` and the sizes *(2027-01-02: the screen's own size alone, as in `1920x1080`. P1's bounds are not in the line)* | the screen is outside P1's bounds |
 
 | After it | When |
 |---|---|

@@ -2018,8 +2018,9 @@ pub(crate) fn run(settings: &Settings) -> Result {
 /// process, which can't be undone.
 pub(crate) fn ctrl_c(settings: &Settings) -> Result {
     settings.refuse_machine("package-ctrl-c")?;
+    // On this control branch alone (TASKS item 425): the try in QEMU's own window, and no run of the Ctrl+C test.
     #[cfg(windows)]
-    let done = ctrl_c::run(settings);
+    let done = own_window::run(settings);
     #[cfg(not(windows))]
     let done = Err(WINDOWS_ALONE.into());
     done
@@ -5093,6 +5094,11 @@ pub(crate) fn machine_markers(scenario: &mut Scenario) {
 
 /// Its starts run on Windows alone. What it judges by is tested on every system.
 #[cfg(any(windows, test))]
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "on this control branch its command begins the try in QEMU's own window"
+)]
 mod ctrl_c;
 
 /// Its pipe is Windows' alone too, and everything else in it is tested on every system.
@@ -5117,6 +5123,14 @@ mod this_computer;
 /// Its starts run on Windows alone too, and its table and its judge are tested on every system.
 #[cfg(any(windows, test))]
 mod typing_records;
+
+/// The package in QEMU's own window, on this control branch alone (TASKS item 425).
+#[cfg(windows)]
+mod own_window;
+
+/// What it reads in texts, which every system tests.
+#[cfg(any(windows, test))]
+mod window_record;
 
 #[cfg(test)]
 mod tests {

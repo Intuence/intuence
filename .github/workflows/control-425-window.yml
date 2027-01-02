@@ -1,0 +1,62 @@
+# TASKS item 425, the package in QEMU's own window on this Windows, on a control branch only, never merged. Somebody's keys and clicks are
+# pressed by a program here: `developer-tools/xtask/src/package_test/own_window.rs`.
+#
+# It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It holds no secret, and uploads and keeps nothing: the job's
+# log is the record. On this branch `cargo xtask package-ctrl-c` begins that try, and not what it begins on `main`.
+name: TASKS 425, the package in its own window on Windows (never merge)
+
+on:
+  push:
+    branches: [ci-control/t425-windows-2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-425-window-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # As in package.yml: QEMU's software processor on a shared runner is slow.
+  INTUENCE_BOOT_TEST_TIMEOUT: 600
+
+jobs:
+  window:
+    name: The package in QEMU's own window, on Windows
+    # The image of package.yml's Windows job.
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the files out as they are in the repository
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Take QEMU's installer from GitHub's cache
+        id: installer
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/qemu-w64-setup-20261218.exe
+          key: qemu-w64-setup-20261218.exe-ce9e978ccf715a9cb987c7097ce7e99eb60567af771672eb215895943e89e3e0fa86dafa21394cd4dcfcb9b3f796515c43daa3dd1bef8983917bcc0466a6d2c8
+      # The installer's site is one volunteer's. This try never asks it.
+      - name: Without the cached installer this is not run
+        if: steps.installer.outputs.cache-hit != 'true'
+        run: |
+          echo "NOT RUN: GitHub's cache doesn't have QEMU's installer, and this try fetches none"
+          exit 1
+      - name: Install QEMU, as START-HERE.txt says
+        run: bash .github/ci/install-qemu-windows.sh
+      - name: The package, in QEMU's own window
+        timeout-minutes: 35
+        run: cargo --locked xtask package-ctrl-c
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh

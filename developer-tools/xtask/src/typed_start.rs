@@ -59,7 +59,7 @@ const LINE: &str = "Hello, world 42";
 const WORD: &str = "luxopiqewyva";
 
 /// The keys of [`LINE`], of Enter and of [`WORD`], by QEMU's names for them, each with the milliseconds to wait after it.
-const KEYS: &[(&str, u64)] = &[
+pub(crate) const KEYS: &[(&str, u64)] = &[
     ("sendkey shift-h", 300),
     ("sendkey e", 300),
     ("sendkey l", 300),
@@ -339,7 +339,7 @@ fn a_mouse_is_seen(machine: &mut impl Machine) -> Result {
 }
 
 /// Waits until the screen is the program's page of `moment`, for [`PICTURE`] at most, while the program runs.
-fn shows(machine: &mut impl Machine, by: By, moment: Moment) -> Result {
+pub(crate) fn shows(machine: &mut impl Machine, by: By, moment: Moment) -> Result {
     let what = moment.name();
     wait_until(machine, PICTURE, |machine| {
         let image = machine.look()?;
@@ -468,7 +468,7 @@ fn behind_by(record: &str, ends: &[&str]) -> Result<usize> {
 }
 
 /// Whether `image` is `page`, pixel for pixel.
-fn same_page(image: &Image, page: &[u32]) -> Result {
+pub(crate) fn same_page(image: &Image, page: &[u32]) -> Result {
     let pixels = image.width as usize * image.height as usize;
     if pixels == 0 || page.len() != pixels {
         return Err(format!(

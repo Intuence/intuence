@@ -15,6 +15,8 @@
 #![cfg(windows)]
 
 mod kernel32;
+/// On this control branch alone (TASKS item 425).
+pub mod window;
 
 use core::ffi::c_void;
 use core::ptr;

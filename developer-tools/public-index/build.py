@@ -15,13 +15,13 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
 REPOSITORY = "Intuence/intuence"
-BASE_URL = "https://intuence.github.io/intuence/"
+BASE_URL = "https://intuence.systems/"
 MANIFEST = "developer-tools/public-index/files.json"
 GITHUB = "https://github.com/" + REPOSITORY
 SPONSORS = "https://github.com/sponsors/vighnesha-os"
@@ -420,6 +420,12 @@ def web_path(path):
     return "/".join("dot-" + part[1:] if part.startswith(".") else part for part in path.split("/"))
 
 
+def robots_txt():
+    """The host's robots.txt (TASKS item 344): every path may be crawled, and the sitemap is at this address. Such a
+    file counts only at the root of the host that serves it (RFC 9309), and that is where the site is."""
+    return f"User-agent: *\nAllow: /\n\nSitemap: {BASE_URL}sitemap.xml\n"
+
+
 # Where something of the site is, is its path below the site's root, such as "files/README.md.html". The home
 # page's is "", so from there each path is its own way.
 def file_at(path):
@@ -441,24 +447,16 @@ def page(title, description, at, body, revision, verification="", noindex=False,
     and no inline style: the policy in its first meta element refuses anything else.
 
     The kind "lost" is the page for a wrong address. It is served at any depth, where no way from page to page
-    holds. So it asks for its stylesheet and its icon twice, from its host's root: at the root itself, and at the
-    site's place on that host today. One of the two is there, and the other does no harm. Today's place stands
-    last, since of two icons that fit alike a browser takes the last. Its links are full addresses. All of this
-    is so until the site is at a domain of its own (TASKS item 344)."""
+    holds. So all its ways start at the root of its host, which is where the site is (TASKS item 344)."""
     esc = html.escape
     doc = GITHUB + "/blob/main/"
     url = BASE_URL + at
-    lost = kind == "lost"
 
     def to(path):
-        return BASE_URL + path if lost else link(at, path)
-
-    def loads(name):
-        return ["/" + name, urlsplit(BASE_URL).path + name] if lost else [link(at, name)]
+        return "/" + path if kind == "lost" else link(at, path)
 
     top, files, architecture, sitemap = to(""), to("#files"), to("#architecture"), to("sitemap.xml")
-    icons = "".join(f'<link rel="icon" type="image/png" href="{way}">' for way in loads("intuence-icon.png"))
-    sheets = "".join(f'<link rel="stylesheet" href="{way}">' for way in loads(STYLE_NAME))
+    icon, sheet = to("intuence-icon.png"), to(STYLE_NAME)
     tag = f'<meta name="google-site-verification" content="{esc(verification, quote=True)}">' if verification else ""
     robots = '<meta name="robots" content="noindex">' if noindex else ""
     card = f'''<meta property="og:type" content="website"><meta property="og:site_name" content="Intuence Operating System">
@@ -474,7 +472,7 @@ def page(title, description, at, body, revision, verification="", noindex=False,
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">{theme}
 <title>{esc(named)}</title><meta name="description" content="{esc(description, quote=True)}">
 <link rel="canonical" href="{esc(url, quote=True)}"><link rel="sitemap" type="application/xml" href="{sitemap}">
-{icons}{sheets}
+<link rel="icon" type="image/png" href="{icon}"><link rel="stylesheet" href="{sheet}">
 {card}{tag}{robots}</head><body><a class="skip" href="#main">Skip to content</a>
 <header class="top"><nav class="wrap" aria-label="Main navigation"><a class="brand" href="{top}">{MARK}<span>Intuence Operating System</span></a>
 <a class="plain" href="{architecture}">Architecture</a><a class="plain" href="{files}">Files</a>
@@ -710,7 +708,7 @@ def build(root, output):
     for name, raw in images.items():
         (output / name).write_bytes(raw)
     (output / STYLE_NAME).write_text(STYLE, encoding="utf-8")
-    (output / "404.html").write_text(page("File not found", "This public file page does not exist.", "404.html", '<h1>File not found</h1><p><a href="' + BASE_URL + '">Browse the current file index</a>.</p>', revision, noindex=True, kind="lost"), encoding="utf-8")
+    (output / "404.html").write_text(page("File not found", "This public file page does not exist.", "404.html", '<h1>File not found</h1><p><a href="/">Browse the current file index</a>.</p>', revision, noindex=True, kind="lost"), encoding="utf-8")
     if len(urls) > 50000:
         raise ValueError("Sitemap URL limit exceeded; split the sitemap before publishing")
     ET.register_namespace("", "http://www.sitemaps.org/schemas/sitemap/0.9")
@@ -719,6 +717,7 @@ def build(root, output):
         node = ET.SubElement(sitemap, "{http://www.sitemaps.org/schemas/sitemap/0.9}url")
         ET.SubElement(node, "{http://www.sitemaps.org/schemas/sitemap/0.9}loc").text = url
     ET.ElementTree(sitemap).write(output / "sitemap.xml", encoding="utf-8", xml_declaration=True)
+    (output / "robots.txt").write_text(robots_txt(), encoding="utf-8")
     (output / ".nojekyll").touch()
     print(f"Built {len(texts)} file pages, {len(directories)} folder pages and {len(urls)} sitemap URLs; {removed} removed allowlist entries skipped.")
 

@@ -163,6 +163,45 @@ def browse(output, place):
     return there, wrong
 
 
+class Addresses(HTMLParser):
+    """Every full address that a page gives, and those that have to be the site's own: its canonical one and its card's."""
+
+    def __init__(self):
+        super().__init__()
+        self.every = []
+        self.own = []
+
+    def handle_starttag(self, tag, attrs):
+        data = dict(attrs)
+        self.every += [data[name] for name in ("href", "src", "content") if "://" in (data.get(name) or "")]
+        if tag == "link" and data.get("rel") == "canonical":
+            self.own.append(data["href"])
+        if tag == "meta" and data.get("property") in ("og:url", "og:image"):
+            self.own.append(data["content"])
+
+
+# The hosts that the site had before it was at a domain of its own (TASKS item 344).
+OLD_HOSTS = {"vighnesha-os.github.io", "intuence.github.io"}
+
+
+def address_problems(output, base):
+    """What in the site built at `output` names another place than `base` (TASKS item 344): every page's canonical
+    address and its card's, the sitemap's and the one in robots.txt have to be below `base`, and no full address may
+    name a host that the site had before. It sees only addresses with "://" in them. The ways from page to page have
+    none, and `browse` follows those."""
+    own, every = [], []
+    for page in sorted(output.rglob("*.html")):
+        parsed = Addresses()
+        parsed.feed(page.read_text(encoding="utf-8"))
+        own += parsed.own
+        every += parsed.every
+    own += [node.text for node in ET.parse(output / "sitemap.xml").findall(".//{*}loc")]
+    robots = (output / "robots.txt").read_text(encoding="utf-8").splitlines()
+    own += [line.split(":", 1)[1].strip() for line in robots if line.startswith("Sitemap:")]
+    problems = [f"not the site's: {url}" for url in own if not url.startswith(base)]
+    return problems + [f"an old host: {url}" for url in sorted({*own, *every}) if urlsplit(url).hostname in OLD_HOSTS]
+
+
 def contrast(one, other):
     """The contrast of two colours, as WCAG 2.2 defines it."""
     def luminance(colour):
@@ -251,38 +290,62 @@ class BuildTest(unittest.TestCase):
         urls = {node.text for node in sitemap.findall(".//{*}loc")}
         self.assertEqual(urls, seen)
         self.assertEqual(len(urls), 4)
-        self.assertTrue(all(urlsplit(url).hostname == "intuence.github.io" for url in urls))
+        self.assertTrue(all(urlsplit(url).hostname == "intuence.systems" for url in urls))
+        self.assertEqual(address_problems(self.output, "https://intuence.systems/"), [])
+        self.assertEqual((self.output / "robots.txt").read_text(encoding="utf-8"),
+                         "User-agent: *\nAllow: /\n\nSitemap: https://intuence.systems/sitemap.xml\n")
         self.assertIn("noindex", (self.output / "404.html").read_text())
 
-    def test_the_site_holds_together_at_todays_place_and_at_a_domains_root(self):
-        """TASKS item 344: the built site is served below /intuence/ and at the root, on a host that is not its own. From
-        the home page each page, stylesheet, icon and image is there, and nothing names another host but GitHub's. A
-        wrong address, at any depth, gets a page whose stylesheet is there too."""
+    def test_a_site_built_for_an_old_address_fails_the_address_check(self):
+        """The control of `address_problems` (TASKS item 344). The build takes any address that its files.json agrees with,
+        so a site for an old address is built, and the check alone tells it. The same for one link to an old address."""
+        new = "https://intuence.systems/"
+        self.write("README.md", "public")
+        for old in ["https://vighnesha-os.github.io/intuence/", "https://intuence.github.io/intuence/"]:
+            with self.subTest(old=old, wrong="every address"), patch.object(builder, "BASE_URL", old):
+                self.output = Path(self.temp.name) / urlsplit(old).hostname
+                self.commit(["README.md"])
+                self.build()
+                problems = address_problems(self.output, new)
+                for name in ["", "files/README.md.html", "404.html", "intuence-wordmark.png", "sitemap.xml"]:
+                    self.assertIn(f"not the site's: {old}{name}", problems)
+                self.assertIn(f"an old host: {old}", problems)
+            with self.subTest(old=old, wrong="one link"), patch.object(builder, "SPONSORS", old):
+                self.output = Path(self.temp.name) / ("link-" + urlsplit(old).hostname)
+                self.commit(["README.md"])
+                self.build()
+                self.assertEqual(address_problems(self.output, new), [f"an old host: {old}"])
+
+    def test_the_site_holds_together_at_a_domains_root_and_below_a_folder(self):
+        """TASKS item 344: the built site is served at the root and below /intuence/, on a host that is not its own. From
+        the home page each page, stylesheet, icon and image is there, and nothing names another host but GitHub's. At the
+        root, where the site is, a wrong address at any depth gets a page whose stylesheet, icon and links are right too."""
         self.write("README.md", "public")
         self.write("docs/a space & ü.md", "A public specification")
         self.commit(["README.md", "docs/a space & ü.md"])
         self.build()
         built = {file.relative_to(self.output).as_posix() for file in self.output.rglob("*") if file.is_file()}
-        wanted = {name.removesuffix("index.html") for name in built - {"404.html", ".nojekyll"}}
+        wanted = {name.removesuffix("index.html") for name in built - {"404.html", ".nojekyll", "robots.txt"}}
         self.assertEqual(len(wanted), 10)  # Four pages, four images, the stylesheet and the sitemap.
         for place in ["/intuence/", "/"]:
             with self.subTest(place=place):
                 there, wrong = browse(self.output, place)
                 self.assertEqual(wrong, [])
                 self.assertEqual(there, wanted)
-            # No way such as "../" holds at every depth, and a bare name holds at the first one alone.
-            for address in ["nothing-here", "files/docs/nothing/here.html"]:
-                with self.subTest(place=place, address=address), served(self.output, place) as (host, ask):
-                    status, body = ask(place + address)
-                    self.assertEqual(status, 404)
-                    lost = Resources()
-                    lost.feed(body.decode("utf-8"))
-                    ways = [urlsplit(urljoin(f"http://{host}{place}{address}", sheet)) for sheet in lost.sheets]
-                    answers = [ask(way.path) for way in ways if way.netloc == host]
-                    self.assertEqual(answers.count((200, builder.STYLE.encode())), 1, lost.sheets)
-                    # Its links are full addresses until the site has moved.
-                    self.assertIn(builder.BASE_URL, lost.links)
-                    self.assertTrue(all(way.startswith((builder.BASE_URL, "https://github.com/", "#")) for way in lost.links), lost.links)
+        # No way such as "../" holds at every depth, and a bare name holds at the first one alone.
+        for address in ["/nothing-here", "/files/docs/nothing/here.html"]:
+            with self.subTest(address=address), served(self.output, "/") as (host, ask):
+                status, body = ask(address)
+                self.assertEqual(status, 404)
+                lost = Resources()
+                lost.feed(body.decode("utf-8"))
+                loaded = []
+                for way in lost.sheets + lost.icons:
+                    to = urlsplit(urljoin(f"http://{host}{address}", way))
+                    loaded.append((to.netloc, *ask(to.path)))
+                self.assertEqual(loaded, [(host, 200, builder.STYLE.encode()), (host, 200, ICON)])
+                inner = {way for way in lost.links if not way.startswith("https://github.com/")}
+                self.assertEqual(inner, {"#main", "/", "/#architecture", "/#files", "/sitemap.xml"})
 
     def test_pages_with_full_addresses_do_not_hold_together_on_another_host(self):
         """The control of the test above: with full addresses, as they were until TASKS item 344, the home page's
@@ -306,8 +369,7 @@ class BuildTest(unittest.TestCase):
         workflow = (own / ".github/workflows/public-index.yml").read_text(encoding="utf-8")
         self.assertEqual(workflow.count("github.repository == "), 1)
         self.assertIn(f"    if: github.repository == '{builder.REPOSITORY}' && ", workflow)
-        owner, name = builder.REPOSITORY.split("/")
-        self.assertEqual(builder.BASE_URL, f"https://{owner.lower()}.github.io/{name}/")
+        self.assertEqual(builder.BASE_URL, "https://intuence.systems/")
 
     def test_symlinks_are_refused_without_following_them(self):
         (self.root / "README.md").symlink_to("/etc/passwd")
@@ -400,7 +462,7 @@ class BuildTest(unittest.TestCase):
         self.assertEqual((self.output / "architecture-startup.svg").read_bytes(), STARTUP)
         published = {p.relative_to(self.output).as_posix() for p in self.output.rglob("*") if p.is_file() and p.suffix != ".html"}
         self.assertEqual(published, {"intuence-icon.png", "intuence-wordmark.png", "architecture-layers.svg", "architecture-startup.svg",
-                                     "sitemap.xml", ".nojekyll", builder.STYLE_NAME})
+                                     "sitemap.xml", "robots.txt", ".nojekyll", builder.STYLE_NAME})
         self.assertEqual((self.output / builder.STYLE_NAME).read_text(), builder.STYLE)
 
         self.output = Path(self.temp.name) / "refused"
@@ -445,13 +507,9 @@ class BuildTest(unittest.TestCase):
                 self.assertLess(parsed.policies[0][0], parsed.tags.index("link"))
                 self.assertEqual(parsed.tags[parsed.policies[0][0] - 1], "meta")  # only the charset comes first
                 # One stylesheet and one icon, both the site's own; every image is the site's own.
-                # The page for a wrong address asks for both at its host's root too, until the site has moved (TASKS item 344).
-                # Today's place stands last there: of two icons that fit alike a browser takes the last.
-                name = file.relative_to(self.output).as_posix()
-                at = builder.BASE_URL + quote(name)
-                roots = ([urljoin(builder.BASE_URL, "/")] if name == "404.html" else []) + [builder.BASE_URL]
-                self.assertEqual([urljoin(at, sheet) for sheet in parsed.sheets], [root + builder.STYLE_NAME for root in roots])
-                self.assertEqual([urljoin(at, icon) for icon in parsed.icons], [root + "intuence-icon.png" for root in roots])
+                at = builder.BASE_URL + quote(file.relative_to(self.output).as_posix())
+                self.assertEqual([urljoin(at, sheet) for sheet in parsed.sheets], [builder.BASE_URL + builder.STYLE_NAME])
+                self.assertEqual([urljoin(at, icon) for icon in parsed.icons], [builder.BASE_URL + "intuence-icon.png"])
                 self.assertTrue(all(urljoin(at, source).startswith(builder.BASE_URL) for source in parsed.sources), parsed.sources)
         for word in ["unsafe", "data:", "blob:", "*", "http"]:
             self.assertNotIn(word, builder.CSP)
